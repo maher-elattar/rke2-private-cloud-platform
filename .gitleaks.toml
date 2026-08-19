@@ -25,7 +25,11 @@ tags = ["kubernetes", "rke2", "token"]
 [[rules]]
 id = "rke2-token-assignment"
 description = "RKE2 token assigned a literal value"
-regex = '''(?i)\btoken\s*:\s*["']?(?!<)[A-Za-z0-9+/=_.-]{24,}["']?'''
+# Gitleaks uses Go's RE2 engine, which has no lookaround. Angle-bracket
+# placeholders such as "<RKE2_TOKEN_FROM_VAULT>" are excluded implicitly,
+# because "<" is not in the value character class and the value must begin
+# immediately after the optional quote.
+regex = '''(?i)\btoken\s*:\s*["']?[A-Za-z0-9+/=_.-]{24,}["']?'''
 tags = ["kubernetes", "rke2", "token"]
 
 [[rules]]
@@ -37,7 +41,7 @@ tags = ["secret"]
 [[rules]]
 id = "mesh-setup-key"
 description = "Mesh network enrolment key"
-regex = '''(?i)\b(NB_SETUP_KEY|setup[_-]?key)\b\s*[:=]\s*["']?(?!<)[A-Za-z0-9-]{16,}["']?'''
+regex = '''(?i)\b(NB_SETUP_KEY|setup[_-]?key)\b\s*[:=]\s*["']?[A-Za-z0-9-]{16,}["']?'''
 tags = ["network", "enrolment"]
 
 [[rules]]
