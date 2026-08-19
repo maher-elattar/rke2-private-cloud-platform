@@ -1,0 +1,394 @@
+# =============================================================================
+# RKE2 Private Cloud Platform — example platform configuration
+# =============================================================================
+#
+# STATUS: documentation and configuration contract only.
+#
+# Nothing consumes this file in v0.1. It exists so that the architecture
+# described in docs/ has one authoritative, machine-readable expression of
+# its inputs, and so that the automation added in v0.2 has a schema to
+# target rather than inventing one later.
+#
+# Planned consumers (see ROADMAP.md):
+#   terraform/  — hypervisor networks, bridges, VM definitions, disks
+#   ansible/    — host network config, OS prerequisites, RKE2 server config
+#   helmfile/   — Cilium, Traefik, cert-manager and Longhorn values
+#   tests/      — assertions about the cluster that results
+#
+# EVERY VALUE BELOW IS SYNTHETIC.
+# Addresses come from ranges reserved for documentation and private use:
+#   203.0.113.0/24  RFC 5737 TEST-NET-3   (stands in for a public edge address)
+#   10.10.0.0/16    RFC 1918              (underlay: control + pod fabrics)
+#   192.168.100.0/24 RFC 1918             (hypervisor-local NAT egress)
+#   example.com     RFC 2606              (reserved example domain)
+#
+# Do not treat these as recommended production values. Size the address
+# space, VLAN IDs and disks for your own environment.
+# =============================================================================
+
+apiVersion: platform.example.com/v0alpha1
+kind: PlatformConfig
+
+metadata:
+  # Cluster identity. Used for node naming, kubeconfig context and,
+  # later, Terraform workspace and Helmfile environment selection.
+  clusterName: rke2-lab
+  # Public DNS zone that tenant application hostnames hang off.
+  # cert-manager will request certificates for names in this zone.
+  domain: example.com
+  # Free-form. Distinguishes lab from staging from production topologies.
+  environment: lab
+
+# -----------------------------------------------------------------------------
+# Kubernetes distribution
+# -----------------------------------------------------------------------------
+kubernetes:
+  distribution: rke2
+  # Pin explicitly. An unpinned installer turns a rebuild into a version bump.
+  version: "v1.35.5+rke2r2"
+
+  # Both CIDRs are internal to the cluster and must not overlap any underlay
+  # network above. These are the RKE2 defaults and are kept for that reason.
+  podCIDR: 10.42.0.0/16
+  serviceCIDR: 10.43.0.0/16
+  clusterDNS: 10.43.0.10
+  clusterDomain: cluster.local
+
+  # RKE2 is deliberately bootstrapped with neither a CNI nor kube-proxy.
+  # Cilium supplies both. See docs/adr/0003 and docs/adr/0004.
+  cni: none
+  disableKubeProxy: true
+  # RKE2 ships an ingress controller that would contend for host ports
+  # 80 and 443 with Traefik. See docs/adr/0006.
+  disableComponents:
+    - rke2-ingress-nginx
+
+# -----------------------------------------------------------------------------
+# Failure domains
+#
+# One RKE2 server node per domain. A domain is whatever unit of hardware
+# fails together — here, one hypervisor. Two nodes in one domain would make
+# the three-member etcd cluster only as available as a single machine.
+# See docs/adr/0001 and docs/failure-model.md.
+# -----------------------------------------------------------------------------
+failureDomains:
+  - name: fd-a
+    host: host-01
+    hypervisor: proxmox
+  - name: fd-b
+    host: host-02
+    hypervisor: proxmox
+  - name: fd-c
+    host: host-03
+    hypervisor: proxmox
+
+# -----------------------------------------------------------------------------
+# Networks
+#
+# Three roles, three separate paths. The split exists so that a bursty
+# application workload cannot degrade etcd replication or the API server.
+# See docs/adr/0002 and docs/network-design.md.
+# -----------------------------------------------------------------------------
+networks:
+
+  # Outbound only: image pulls, package updates, external API calls.
+  # NAT'd by the hypervisor. Carries no cluster traffic.
+  egress:
+    role: egress
+    subnet: 192.168.100.0/24
+    gateway: 192.168.100.1
+    mtu: 1500
+    bridge: vmbr100
+    vlan: null              # hypervisor-local bridge, not a tagged fabric
+    interface: eth0
+    defaultRoute: true
+
+  # Kubernetes API, RKE2 supervisor, etcd peer and client, kubelet, and
+  # ingress traffic arriving from the external load balancer.
+  control:
+    role: control
+    subnet: 10.10.1.0/24
+    gateway: 10.10.1.1      # next hop toward the load-balancer network only
+    mtu: 1400               # match the private L2 fabric; see notes below
+    bridge: vmbr101
+    vlan: 101
+    interface: eth1
+    defaultRoute: false
+    # The load balancer lives on a different subnet inside the same private
+    # network, so each node needs an explicit route to reach it.
+    staticRoutes:
+      - to: 10.10.0.0/16
+        via: 10.10.1.1
+
+  # Pod-to-pod traffic and storage replication. This is the network that
+  # Cilium native routing depends on, and it must remain a single L2 segment
+  # shared by every node.
+  podFabric:
+    role: pod-fabric
+    subnet: 10.10.2.0/24
+    gateway: null           # deliberately no gateway: node-to-node only
+    mtu: 1400
+    bridge: vmbr102
+    vlan: 102
+    interface: eth2
+    defaultRoute: false
+
+  # MTU notes
+  #
+  # 1400 is not a Cilium tuning value. It is a constraint inherited from the
+  # private L2 fabric, and it has to hold end to end: hypervisor VLAN
+  # sub-interface, hypervisor bridge, guest interface, and the Cilium MTU
+  # setting. One inconsistent hop produces silent drops for large packets
+  # while ping and small requests keep working.
+  #
+  # Set this to whatever your own fabric actually supports; the requirement
+  # is consistency, not the number 1400.
+
+# -----------------------------------------------------------------------------
+# Nodes
+#
+# Final octet is kept identical across all three subnets. It is a small
+# thing that measurably reduces the context you have to hold while reading
+# a routing table at two in the morning.
+# -----------------------------------------------------------------------------
+nodes:
+  - name: rke2-cp-01
+    failureDomain: fd-a
+    role: server            # control plane + etcd; also runs workloads
+    addresses:
+      egress: 192.168.100.11
+      control: 10.10.1.11
+      podFabric: 10.10.2.11
+    # Kubernetes InternalIP. Cilium uses these as next hops for remote pod
+    # CIDRs, so node identity belongs on the pod fabric.
+    nodeIP: 10.10.2.11
+    # API server advertise address. Management traffic belongs on the
+    # control fabric, which is where the load balancer is attached.
+    advertiseAddress: 10.10.1.11
+    storage:
+      # Dedicated device for Longhorn. Keeping replica data off the OS disk
+      # means a workload that fills its volume causes a storage problem and
+      # not a kubelet problem.
+      device: /dev/sdb
+      sizeGB: 300
+      filesystem: ext4
+      mountPath: /var/lib/longhorn
+      # Mount by filesystem UUID: kernel device names depend on discovery
+      # order and are not stable identifiers.
+      mountBy: uuid
+      mountOptions: [defaults, noatime]
+
+  - name: rke2-cp-02
+    failureDomain: fd-b
+    role: server
+    addresses:
+      egress: 192.168.100.12
+      control: 10.10.1.12
+      podFabric: 10.10.2.12
+    nodeIP: 10.10.2.12
+    advertiseAddress: 10.10.1.12
+    storage:
+      device: /dev/sdb
+      sizeGB: 300
+      filesystem: ext4
+      mountPath: /var/lib/longhorn
+      mountBy: uuid
+      mountOptions: [defaults, noatime]
+
+  - name: rke2-cp-03
+    failureDomain: fd-c
+    role: server
+    addresses:
+      egress: 192.168.100.13
+      control: 10.10.1.13
+      podFabric: 10.10.2.13
+    nodeIP: 10.10.2.13
+    advertiseAddress: 10.10.1.13
+    storage:
+      device: /dev/sdb
+      sizeGB: 300
+      filesystem: ext4
+      mountPath: /var/lib/longhorn
+      mountBy: uuid
+      mountOptions: [defaults, noatime]
+
+# -----------------------------------------------------------------------------
+# External load balancer
+#
+# Gives the cluster one stable address for API access and node registration,
+# and one stable address for public application traffic. It is intentionally
+# an L4 device: it forwards TCP and terminates nothing.
+# -----------------------------------------------------------------------------
+loadBalancer:
+  # Any provider or appliance that offers TCP forwarding with TCP health
+  # checks against a private backend network works here. The architecture
+  # does not depend on a specific vendor.
+  provider: external
+  publicAddress: 203.0.113.10
+  privateAddress: 10.10.0.10
+  # Backends are the node control-fabric addresses, never the pod fabric.
+  attachedTo: control
+  # TCP, not HTTP. Traefik routes by hostname, so an HTTP probe with no
+  # meaningful Host header can legitimately return 404 from a perfectly
+  # healthy proxy — and the load balancer will read that as a dead backend.
+  healthCheck: tcp
+  services:
+    - name: kubernetes-api
+      port: 6443
+      targetPort: 6443
+      protocol: tcp
+    - name: rke2-supervisor
+      port: 9345
+      targetPort: 9345
+      protocol: tcp
+    - name: ingress-http
+      port: 80
+      targetPort: 80
+      protocol: tcp
+    - name: ingress-https
+      port: 443
+      targetPort: 443
+      protocol: tcp
+
+# -----------------------------------------------------------------------------
+# Platform components
+# -----------------------------------------------------------------------------
+platform:
+
+  cni:
+    name: cilium
+    version: "1.19.4"
+    # No encapsulation. Every node routes its own pod CIDR and reaches the
+    # others as ordinary IP next hops over the shared L2 pod fabric.
+    routingMode: native
+    autoDirectNodeRoutes: true
+    ipv4NativeRoutingCIDR: 10.42.0.0/16
+    kubeProxyReplacement: true
+    mtu: 1400
+    ipam:
+      mode: cluster-pool
+      # /22 per node — 1022 usable pod addresses per node from the /16.
+      clusterPoolIPv4MaskSize: 22
+    # Cilium cannot bootstrap through a Kubernetes Service, because Service
+    # forwarding is the thing Cilium is about to provide. It needs a real
+    # endpoint that exists independently of cluster networking.
+    apiServerEndpoint:
+      host: 10.10.0.10
+      port: 6443
+    # Pod traffic leaves through the pod fabric, not the control fabric.
+    directRoutingInterface: eth2
+    masquerade: true
+    hubble:
+      enabled: true
+      relay: true
+      ui: true
+
+  ingress:
+    name: traefik
+    version: "v3.7.5"
+    # One instance per node, bound to the host's own :80 and :443, because
+    # that is exactly where the external load balancer sends traffic.
+    deployment: daemonset
+    hostNetwork: true
+    ports:
+      http: 80
+      https: 443
+    # Gateway API is the only routing model accepted. Ingress and the
+    # controller's own CRDs are switched off so the cluster has one answer
+    # to "how does traffic reach this application".
+    providers:
+      gatewayAPI: true
+      ingress: false
+      controllerCRDs: false
+    gatewayAPI:
+      version: "v1.5.1"
+      gatewayClassName: traefik
+      controllerName: traefik.io/gateway-controller
+    # Every node is a control-plane node here, so the DaemonSet must
+    # tolerate the control-plane taint or it has nowhere to run.
+    tolerateControlPlaneTaint: true
+
+  certificates:
+    name: cert-manager
+    version: "v1.20.2"
+    enableGatewayAPI: true
+    acme:
+      # Supplied at deploy time. Never commit a real address.
+      email: "<acme-account-email>"
+      staging:
+        name: platform-acme-issuer-staging
+        server: https://acme-staging-v02.api.letsencrypt.org/directory
+      production:
+        name: platform-acme-issuer
+        server: https://acme-v02.api.letsencrypt.org/directory
+    # Naming contract. A shared ClusterIssuer solves HTTP-01 by attaching a
+    # temporary HTTPRoute to a Gateway in the requesting namespace, so it
+    # has to know that Gateway's name and listener name in advance.
+    gatewayContract:
+      gatewayName: platform-gateway
+      httpListenerName: http
+      httpsListenerName: https
+
+  storage:
+    name: longhorn
+    version: "1.12.0"
+    dataPath: /var/lib/longhorn
+    storageClass:
+      name: platform-block
+      isDefault: true
+      # Two, not three. On a three-node cluster, losing two nodes has
+      # already cost you etcd quorum, so a third copy buys durability in a
+      # state where the platform is not serving anyway.
+      # See docs/adr/0007.
+      numberOfReplicas: 2
+      # Prefer a replica on the node running the workload, but do not let
+      # that preference block scheduling.
+      dataLocality: best-effort
+      replicaAutoBalance: best-effort
+      # Deleting a PVC releases the volume; it does not erase the data.
+      reclaimPolicy: Retain
+      allowVolumeExpansion: true
+      fsType: ext4
+    # Storage nodes are chosen explicitly rather than inferred from cluster
+    # membership, so a future node does not silently become a storage node.
+    nodeSelectorLabel: node.longhorn.io/create-default-disk
+    tolerateControlPlaneTaint: true
+    # NOT CONFIGURED. Replication is not backup. An off-site backup target
+    # is required before this platform holds data you cannot lose.
+    # See docs/storage-design.md.
+    backupTarget: null
+
+  privateAccess:
+    name: netbird
+    # A single in-cluster peer advertises the whole pod and Service CIDRs
+    # to the mesh, instead of publishing administrative UIs one at a time.
+    mode: router-pod
+    namespace: netbird
+    peerHostname: rke2-platform-mesh-router
+    # Supplied at deploy time from a secret store. Never commit this.
+    managementURL: "<netbird-management-url>"
+    advertisedRoutes:
+      - 10.42.0.0/16
+      - 10.43.0.0/16
+    masquerade: true
+    # The router pod needs to forward packets it is not the destination for.
+    requiredCapabilities:
+      - NET_ADMIN
+    sysctls:
+      net.ipv4.ip_forward: "1"
+
+# -----------------------------------------------------------------------------
+# Secrets
+#
+# Declared here as named references only. No secret material belongs in this
+# repository — see SECURITY.md and scripts/check-public-safety.sh.
+# -----------------------------------------------------------------------------
+secrets:
+  provider: external          # sops-age, Vault, SSM, or an operator's vault
+  references:
+    - name: rke2-cluster-token
+      description: Shared RKE2 server token. Rotating it re-keys the cluster.
+    - name: acme-account-email
+      description: Contact address on the ACME account.
+    - name: netbird-setup-key
+      description: One-time mesh enrolment key for the router pod.

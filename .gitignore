@@ -1,0 +1,131 @@
+# ---------------------------------------------------------------------------
+# Publication safety — these must never be committed
+# ---------------------------------------------------------------------------
+
+# Local list of identifiers from the original environment, used by
+# scripts/check-public-safety.sh. Committing the values you are scanning for
+# would publish exactly what the scan exists to prevent.
+.public-safety-identifiers
+
+# Real environment configuration. Only the README and the synthetic example
+# belong in config/.
+config/*
+!config/README.md
+!config/examples/
+!config/examples/*.yaml
+
+# ---------------------------------------------------------------------------
+# Credentials and key material
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.ovpn
+.netrc
+.npmrc
+secrets.yaml
+secrets.yml
+secret.yaml
+secret.yml
+
+# ---------------------------------------------------------------------------
+# Kubernetes
+# ---------------------------------------------------------------------------
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+admin.conf
+rke2.yaml
+k3s.yaml
+.kube/
+
+# ---------------------------------------------------------------------------
+# Terraform — state contains resource attributes and frequently secrets
+# ---------------------------------------------------------------------------
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+terraform.tfvars
+terraform.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+!terraform.tfvars.example
+
+# ---------------------------------------------------------------------------
+# Ansible
+# ---------------------------------------------------------------------------
+*.retry
+.vault_pass
+vault_pass.txt
+inventories/*/host_vars/*/vault.yml
+inventories/*/group_vars/*/vault.yml
+
+# ---------------------------------------------------------------------------
+# Helm / Helmfile
+# ---------------------------------------------------------------------------
+charts/*.tgz
+.helmfile/
+helmfile.lock
+
+# ---------------------------------------------------------------------------
+# SOPS / age — encrypted files may be committed; decrypted output must not
+# ---------------------------------------------------------------------------
+*.dec
+*.decrypted
+*.dec.yaml
+keys.txt
+*.agekey
+
+# ---------------------------------------------------------------------------
+# Build and tooling
+# ---------------------------------------------------------------------------
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+dist/
+build/
+.cache/
+*.log
+
+# Local tool binaries — d2 and similar are installed, not vendored
+bin/
+tools/
+
+# ---------------------------------------------------------------------------
+# Editors and operating systems
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ---------------------------------------------------------------------------
+# Scratch — anything named to be temporary should not be published
+# ---------------------------------------------------------------------------
+scratch/
+tmp/
+*.tmp
+*.bak
+*.orig
+*.rej

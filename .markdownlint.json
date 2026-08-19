@@ -1,0 +1,27 @@
+{
+  "default": true,
+
+  "MD013": {
+    "line_length": 80,
+    "code_blocks": false,
+    "tables": false,
+    "headings": false
+  },
+
+  "MD024": { "siblings_only": true },
+
+  "MD033": {
+    "allowed_elements": ["br", "img", "details", "summary"]
+  },
+
+  "MD040": true,
+
+  "MD046": { "style": "fenced" },
+
+  "MD049": { "style": "asterisk" },
+  "MD050": { "style": "asterisk" },
+
+  "MD041": false,
+
+  "MD036": false
+}

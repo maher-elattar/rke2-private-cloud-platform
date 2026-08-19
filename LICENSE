@@ -1,0 +1,73 @@
+LICENSE STATUS: NOT YET ASSIGNED — DO NOT PUBLISH THIS REPOSITORY UNTIL
+THIS FILE HAS BEEN REPLACED.
+
+------------------------------------------------------------------------------
+
+No open-source license has been applied to this repository.
+
+Why this file is a placeholder
+------------------------------
+
+The architecture documented here was designed and implemented in a
+professional context. Even though this repository is a clean-room
+reconstruction that contains no code, configuration, manifest or Git history
+from that environment, applying an open-source license is a statement about
+ownership of the underlying work — and that is not a statement to make by
+default.
+
+Two questions have to be answered before a license is chosen:
+
+  1. Publication authorization.
+     Is the author permitted to publish a description of this architecture?
+     Employment agreements, contractor agreements and NDAs commonly cover
+     technical designs produced during an engagement, independently of
+     whether any confidential detail is disclosed. Sanitization addresses
+     confidentiality; it does not by itself address ownership.
+
+  2. Copyright ownership of the written work.
+     Documentation, diagrams and analysis written on an employer's time or
+     using an employer's materials may be work made for hire. The person who
+     wrote it is not automatically the person entitled to license it.
+
+Until both are settled, no license is asserted here. In the absence of a
+license, default copyright applies: all rights are reserved, and this
+repository must be treated as private.
+
+What to do next
+---------------
+
+  1. Confirm publication authorization for the architecture and the written
+     material, in a form worth relying on. Written confirmation from whoever
+     can give it is preferable to a recollection of a conversation.
+
+  2. Confirm who owns the copyright in this documentation and diagrams.
+
+  3. Replace this file with the chosen license text.
+
+Suggested licenses once authorization is confirmed
+--------------------------------------------------
+
+  Apache License 2.0
+      A reasonable default for a repository that will contain infrastructure
+      automation from v0.2 onward. Permissive, with an explicit patent grant
+      and a requirement that changes are stated.
+
+  MIT
+      Simpler and shorter. Adequate if the repository stays documentation-led
+      and a patent grant is not a consideration.
+
+  CC BY 4.0 for documentation, plus a code license from v0.2
+      Fits the shape of this project: v0.1 is entirely prose and diagrams.
+      The cost is two licenses to explain and a boundary to maintain between
+      them.
+
+  Source-available, or no license at all
+      Appropriate if publication is permitted but reuse is not intended. Be
+      aware that a public repository with no license is not open source, and
+      that this is frequently misunderstood by people who find it.
+
+Related
+-------
+
+  SECURITY.md    the sanitization boundary and how it is enforced
+  docs/articles.md   the published writing this reconstruction relates to

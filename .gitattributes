@@ -1,0 +1,35 @@
+# Normalise line endings on commit; check out native.
+* text=auto eol=lf
+
+# Explicit text types
+*.md        text diff=markdown
+*.yaml      text
+*.yml       text
+*.d2        text
+*.sh        text eol=lf
+*.tf        text diff=terraform
+*.hcl       text
+*.toml      text
+Makefile    text
+LICENSE     text
+
+# SVGs are generated from the .d2 sources. Treat them as text so changes are
+# diffable, but exclude them from language statistics — they are output, not
+# authored content.
+*.svg       text linguist-generated=true
+
+# Diagram sources are the artefact under review.
+docs/diagrams/sources/*.d2  linguist-detectable=true
+
+# Never normalise binaries, should any be added.
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.pdf       binary
+*.ico       binary
+*.tar.gz    binary
+*.zip       binary
+
+# Documentation-heavy repository: report it as such rather than as shell.
+*.md        linguist-documentation=false
