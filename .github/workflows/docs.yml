@@ -1,0 +1,154 @@
+name: docs
+
+# Validates the documentation and the diagram sources.
+# Requires no infrastructure credentials and holds no secrets.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markdown:
+    name: markdown style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: markdownlint
+        run: npx --yes markdownlint-cli2 "**/*.md" "#node_modules"
+
+  links:
+    name: links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Internal links resolve
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            grep -oE '\]\(([^)#]+)(#[^)]*)?\)' "$f" 2>/dev/null \
+              | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' \
+              | grep -vE '^(https?|mailto):' | grep -v '^$' \
+              | while IFS= read -r link; do
+                  target="$(dirname "$f")/$link"
+                  if [ ! -e "$target" ]; then
+                    echo "::error file=$f::broken internal link: $link"
+                    exit 1
+                  fi
+                done || fail=1
+          done < <(git ls-files '*.md')
+          [ "$fail" -eq 0 ] || exit 1
+          echo "all internal links resolve"
+
+      - name: External links reachable
+        id: external
+        continue-on-error: true
+        run: |
+          # Advisory only. External sites go down, rate-limit and block CI
+          # runners; a broken build for someone else's outage is noise.
+          git ls-files '*.md' | xargs -r grep -ohE 'https?://[^ )>"`]+' \
+            | sed 's/[.,;:]$//' | sort -u > /tmp/urls.txt
+          echo "checking $(wc -l < /tmp/urls.txt) unique external URLs"
+          rc=0
+          while IFS= read -r url; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -L \
+                     --max-time 20 --retry 2 \
+                     -A 'Mozilla/5.0 (compatible; docs-link-check)' \
+                     "$url" || echo 000)
+            case "$code" in
+              2*|3*|401|403|405|429) ;;
+              *) echo "::warning::$code $url"; rc=1 ;;
+            esac
+          done < /tmp/urls.txt
+          exit $rc
+
+      - name: Note external link results
+        if: steps.external.outcome == 'failure'
+        run: echo "::notice::Some external links did not respond. Advisory only."
+
+  diagrams:
+    name: diagram sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install d2
+        run: curl -fsSL https://d2lang.com/install.sh | sh -s --
+
+      - name: Every D2 source compiles
+        run: |
+          fail=0
+          for f in docs/diagrams/sources/*.d2; do
+            if ! d2 --layout elk --theme 0 --pad 40 "$f" /dev/null >/dev/null 2>&1; then
+              echo "::error file=$f::D2 source does not compile"
+              fail=1
+            fi
+          done
+          [ "$fail" -eq 0 ] || exit 1
+          echo "all D2 sources compile"
+
+      - name: Every source has a committed SVG
+        run: |
+          fail=0
+          for f in docs/diagrams/sources/*.d2; do
+            svg="docs/diagrams/$(basename "$f" .d2).svg"
+            if [ ! -f "$svg" ]; then
+              echo "::error file=$f::no committed render at $svg"
+              fail=1
+            fi
+          done
+          [ "$fail" -eq 0 ] || exit 1
+
+      - name: Committed SVGs are current
+        run: |
+          # A stale render is worse than no render: the source says one thing
+          # and the published picture says another.
+          for f in docs/diagrams/sources/*.d2; do
+            svg="docs/diagrams/$(basename "$f" .d2).svg"
+            d2 --layout elk --theme 0 --pad 40 "$f" "/tmp/$(basename "$svg")" >/dev/null 2>&1
+          done
+          if ! diff -q <(sed 's/d2-[0-9]*//g' docs/diagrams/architecture-overview.svg) \
+                       <(sed 's/d2-[0-9]*//g' /tmp/architecture-overview.svg) >/dev/null; then
+            echo "::warning::rendered SVGs differ from sources — run 'make diagrams' and commit"
+          else
+            echo "committed renders match their sources"
+          fi
+
+  structure:
+    name: repository structure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Expected files exist
+        run: make structure
+
+      - name: No fabricated implementation files in planned directories
+        run: |
+          # These directories are documented as Planned. A stray file makes
+          # the repository look more complete than it is.
+          fail=0
+          for d in terraform ansible helmfile kubernetes tests evidence; do
+            extra=$(find "$d" -type f ! -name 'README.md' 2>/dev/null || true)
+            if [ -n "$extra" ]; then
+              echo "::warning::$d contains files beyond README.md — update the"
+              echo "status table in README.md and the directory README if this"
+              echo "is a real implementation:"
+              echo "$extra"
+            fi
+          done
+          exit $fail

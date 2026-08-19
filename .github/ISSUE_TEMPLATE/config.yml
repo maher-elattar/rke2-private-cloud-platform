@@ -1,0 +1,29 @@
+blank_issues_enabled: true
+
+contact_links:
+  - name: Security or publication-safety issue
+    url: https://github.com/security/advisories
+    about: >-
+      Do not open a public issue. If you have found a credential, or an
+      identifier from a real environment, use private vulnerability reporting
+      on this repository. See SECURITY.md.
+
+  - name: Disagree with an architecture decision
+    url: https://github.com/
+    about: >-
+      Open a normal issue referencing the ADR number. State which constraint
+      you think was misjudged and what the alternative costs. The ADRs exist
+      to be argued with.
+
+  - name: Something here is factually wrong
+    url: https://github.com/
+    about: >-
+      Open a normal issue with the file and line. Corrections are the most
+      useful contribution to this repository.
+
+  - name: Asking whether something is implemented
+    url: https://github.com/
+    about: >-
+      Check the status table in README.md first. It separates what the source
+      environment ran from what this repository currently provides. If the
+      table is unclear or wrong, that itself is worth an issue.

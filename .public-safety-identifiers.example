@@ -1,0 +1,76 @@
+# Original-environment identifiers — template
+#
+# Copy this file to `.public-safety-identifiers` and fill it with the real
+# values from the environment this architecture was originally built in.
+#
+#   cp .public-safety-identifiers.example .public-safety-identifiers
+#
+# `.public-safety-identifiers` is in .gitignore and must never be committed.
+# Committing a list of the values you are trying to keep private in order to
+# scan for them would publish exactly what the scan exists to prevent.
+#
+# Format: one identifier per line. Blank lines and lines starting with # are
+# ignored. Matching is a case-insensitive fixed-string search, so partial
+# values work — an organisation name will match its domain, its Gateway names
+# and its StorageClass name in one entry.
+#
+# Run:  scripts/check-public-safety.sh
+#       scripts/check-public-safety.sh --history
+#
+# Add an entry for every category below that applies to you. An empty category
+# is a category you have not checked.
+
+# --- Organisation and people -------------------------------------------------
+# Company name, trading names, abbreviations, project codenames,
+# customer names, individual names appearing in documents.
+
+# --- Domains and hostnames ---------------------------------------------------
+# Apex domain, every subdomain used (application hosts, API hosts,
+# management console hosts), internal DNS suffixes.
+
+# --- Email addresses ---------------------------------------------------------
+# ACME account addresses, operations aliases, personal addresses used in
+# commit metadata or configuration.
+
+# --- Public IP addresses -----------------------------------------------------
+# Load-balancer public addresses, server public addresses, NAT egress
+# addresses, any address that appeared in a TLS SAN list.
+
+# --- Private addressing that reveals the real topology -----------------------
+# Do not assume RFC 1918 addressing is safe to publish. The exact subnets,
+# the load-balancer private address and the per-node addresses together
+# describe the real network.
+# Add: control subnet, pod-fabric subnet, egress subnet, load-balancer
+# network, and the specific node addresses.
+
+# --- VLAN and fabric identifiers ---------------------------------------------
+# VLAN IDs, virtual-switch or private-network names, cloud network names, and
+# bridge names if they encode the VLAN ID.
+#
+# Note on short numeric identifiers: a bare VLAN ID is matched on a word
+# boundary rather than as a substring, because a four-digit number otherwise
+# appears inside generated content such as SVG element IDs and coordinates.
+
+# --- Hypervisor and machine names --------------------------------------------
+# Physical host names, VM names, node names as they appear in Kubernetes.
+
+# --- Kubernetes object names that encode the organisation --------------------
+# Gateway names, GatewayClass names, StorageClass names, ClusterIssuer names,
+# Secret names, namespace names, ServiceAccount names, node labels.
+
+# --- Remote access -----------------------------------------------------------
+# Mesh management URL, peer hostnames, network or account identifiers.
+
+# --- Repositories and documents ----------------------------------------------
+# Old repository name, Git remote URLs, GitHub organisation and user names,
+# Google Docs / Confluence / Notion URLs, ticket identifiers.
+
+# --- Provider and account identifiers ----------------------------------------
+# Hosting provider account numbers, project IDs, subscription IDs, server
+# identifiers, region or datacentre codes that narrow the location.
+
+# --- Credentials -------------------------------------------------------------
+# Add these only if you are confident this file will never be committed, and
+# prefer rotating a leaked credential over scanning for it. A credential that
+# has appeared anywhere it should not have must be rotated regardless of what
+# this scan reports.

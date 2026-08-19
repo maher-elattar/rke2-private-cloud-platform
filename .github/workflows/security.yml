@@ -1,0 +1,134 @@
+name: security
+
+# Credential and publication-safety scanning.
+#
+# Deliberately holds no secrets and needs no infrastructure credentials.
+# Nothing in this workflow can reach any cluster or cloud account, so a
+# malicious pull request has nothing to steal.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly. Rule sets improve, and a repository that was clean last month
+    # is not necessarily clean against this month's detectors.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history. A secret removed from the working tree is still
+          # published if it remains in a reachable commit.
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          VERSION=8.24.0
+          curl -fsSL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan working tree
+        run: gitleaks detect --source . --config .gitleaks.toml --redact --verbose --no-git
+
+      - name: Scan full history
+        run: gitleaks detect --source . --config .gitleaks.toml --redact --verbose
+
+  publication-safety:
+    name: publication safety
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run publication safety script
+        run: bash scripts/check-public-safety.sh
+
+      - name: Note the check that CI cannot run
+        if: always()
+        run: |
+          echo "::notice::The original-environment identifier check is skipped in CI."
+          echo "::notice::It needs .public-safety-identifiers, which is deliberately"
+          echo "::notice::not committed. Run 'make check-safety-history' locally"
+          echo "::notice::with that file present before publishing."
+
+  sensitive-files:
+    name: sensitive files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No sensitive file types anywhere in history
+        run: |
+          # The working-tree check lives in check-public-safety.sh. This
+          # catches a file that was committed and later deleted.
+          pattern='\.(pem|key|p12|pfx|jks|keystore)$|(^|/)\.env$|(^|/)id_(rsa|dsa|ecdsa|ed25519)$|(^|/)kubeconfig$|(^|/)(admin\.conf|rke2\.yaml|k3s\.yaml)$|\.tfstate$|(^|/)terraform\.tfvars$'
+          hits=$(git log --all --pretty=format: --name-only --diff-filter=A \
+                   | sort -u | grep -vE '^$' | grep -E "$pattern" || true)
+          if [ -n "$hits" ]; then
+            echo "::error::sensitive file types present in Git history:"
+            echo "$hits"
+            exit 1
+          fi
+          echo "no sensitive file types in history"
+
+      - name: No nested Git repositories
+        run: |
+          nested=$(find . -mindepth 2 -name .git -maxdepth 6 2>/dev/null || true)
+          if [ -n "$nested" ]; then
+            echo "::error::nested Git repository found:"
+            echo "$nested"
+            exit 1
+          fi
+          echo "no nested Git repositories"
+
+  actions-hygiene:
+    name: workflow hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No workflow requests secrets or deploys
+        run: |
+          fail=0
+          if grep -rn 'secrets\.' .github/workflows/ \
+               | grep -v 'secrets\.GITHUB_TOKEN'; then
+            echo "::error::a workflow references a repository secret."
+            echo "::error::Workflows here must need no credentials."
+            fail=1
+          fi
+          if grep -rnE '\b(terraform apply|helmfile apply|kubectl apply|ansible-playbook)\b' \
+               .github/workflows/; then
+            echo "::error::a workflow performs a deployment action."
+            fail=1
+          fi
+          exit $fail
+
+      - name: Workflows declare least-privilege permissions
+        run: |
+          fail=0
+          for f in .github/workflows/*.yml; do
+            grep -qE '^permissions:' "$f" || {
+              echo "::error file=$f::workflow does not declare a permissions block"
+              fail=1
+            }
+          done
+          exit $fail
