@@ -1,0 +1,166 @@
+# architecture-overview.d2
+#
+# Hero diagram: three independent physical failure domains, one RKE2 server
+# node per domain, a shared control fabric and a dedicated pod fabric.
+#
+# All addresses, VLAN IDs and names are synthetic. The authoritative values
+# live in config/examples/lab.yaml.
+#
+# Render:
+#   d2 --layout elk --theme 0 --pad 40 \
+#      architecture-overview.d2 ../architecture-overview.svg
+
+direction: down
+
+classes: {
+  edge: {
+    style: {
+      fill: "#eaf2fb"
+      stroke: "#2f6fb0"
+      stroke-width: 2
+      font-size: 15
+      border-radius: 8
+    }
+  }
+  fabric: {
+    style: {
+      fill: "#eef7f1"
+      stroke: "#2e7d5b"
+      stroke-width: 2
+      font-size: 15
+      border-radius: 8
+    }
+  }
+  domain: {
+    style: {
+      fill: "#fafbfc"
+      stroke: "#7d8b99"
+      stroke-width: 2
+      stroke-dash: 5
+      font-size: 16
+      border-radius: 10
+      bold: true
+    }
+  }
+  node: {
+    style: {
+      fill: "#ffffff"
+      stroke: "#2f6fb0"
+      stroke-width: 2
+      font-size: 14
+      border-radius: 8
+      bold: true
+    }
+  }
+  comp: {
+    style: {
+      fill: "#f5f8fb"
+      stroke: "#65798c"
+      stroke-width: 1
+      font-size: 13
+      border-radius: 6
+      bold: false
+    }
+  }
+  note: {
+    style: {
+      fill: "#fffaeb"
+      stroke: "#b58b28"
+      stroke-width: 1
+      font-size: 13
+      border-radius: 6
+      bold: false
+      italic: false
+    }
+  }
+  link: {
+    style: {
+      stroke: "#2f6fb0"
+      stroke-width: 2
+      font-size: 13
+    }
+  }
+  link_quiet: {
+    style: {
+      stroke: "#7d8b99"
+      stroke-width: 1
+      font-size: 12
+    }
+  }
+}
+
+internet: Internet {
+  class: edge
+  shape: cloud
+}
+
+lb: "External TCP load balancer\n\npublic 203.0.113.10   ·   private 10.10.0.10\n:6443 API   ·   :9345 registration   ·   :80 / :443 ingress\nTCP health checks only" {
+  class: edge
+}
+
+control: "CONTROL FABRIC   10.10.1.0/24   ·   VLAN 101   ·   MTU 1400\n\nKubernetes API   ·   RKE2 supervisor   ·   etcd peer + client\nkubelet   ·   ingress traffic from the external load balancer" {
+  class: fabric
+}
+
+fd_a: "FAILURE DOMAIN A" {
+  class: domain
+  host: "host-01\nProxmox hypervisor" {class: comp}
+  node: "rke2-cp-01" {
+    class: node
+    a: "RKE2 server\ncontrol plane" {class: comp}
+    b: "embedded\netcd member" {class: comp}
+    c: "Cilium\neBPF datapath" {class: comp}
+    d: "Traefik\nhostNetwork :80/:443" {class: comp}
+    e: "Longhorn\nreplica store" {class: comp}
+  }
+  host -> node: "one VM per host" {class: link_quiet}
+}
+
+fd_b: "FAILURE DOMAIN B" {
+  class: domain
+  host: "host-02\nProxmox hypervisor" {class: comp}
+  node: "rke2-cp-02" {
+    class: node
+    a: "RKE2 server\ncontrol plane" {class: comp}
+    b: "embedded\netcd member" {class: comp}
+    c: "Cilium\neBPF datapath" {class: comp}
+    d: "Traefik\nhostNetwork :80/:443" {class: comp}
+    e: "Longhorn\nreplica store" {class: comp}
+  }
+  host -> node: "one VM per host" {class: link_quiet}
+}
+
+fd_c: "FAILURE DOMAIN C" {
+  class: domain
+  host: "host-03\nProxmox hypervisor" {class: comp}
+  node: "rke2-cp-03" {
+    class: node
+    a: "RKE2 server\ncontrol plane" {class: comp}
+    b: "embedded\netcd member" {class: comp}
+    c: "Cilium\neBPF datapath" {class: comp}
+    d: "Traefik\nhostNetwork :80/:443" {class: comp}
+    e: "Longhorn\nreplica store" {class: comp}
+  }
+  host -> node: "one VM per host" {class: link_quiet}
+}
+
+pod_fabric: "POD FABRIC   10.10.2.0/24   ·   VLAN 102   ·   MTU 1400\n\nKubernetes InternalIP   ·   Cilium native routing   ·   Longhorn replication\nNo overlay tunnel — pod IPs cross this L2 segment as ordinary IP packets" {
+  class: fabric
+}
+
+facts: "etcd quorum = 2 of 3   ·   one failure domain may be lost without losing write availability\nkube-proxy disabled — Kubernetes Service forwarding is implemented by Cilium eBPF maps" {
+  class: note
+}
+
+internet -> lb: "HTTPS  ·  kubectl" {class: link}
+lb -> control {class: link}
+
+control -> fd_a.node {class: link}
+control -> fd_b.node {class: link}
+control -> fd_c.node {class: link}
+
+fd_a.node -> pod_fabric {class: link}
+fd_b.node -> pod_fabric {class: link}
+fd_c.node -> pod_fabric {class: link}
+
+pod_fabric -> facts: {style.opacity: 0}
