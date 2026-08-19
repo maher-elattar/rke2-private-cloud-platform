@@ -12,6 +12,7 @@ Longhorn distributed storage, and private administrative access.
 ![Storage](https://img.shields.io/badge/storage-Longhorn-2e7d5b)
 ![Diagrams](https://img.shields.io/badge/diagrams-D2%20as%20code-6b4fa0)
 ![Docs](https://img.shields.io/badge/docs-architecture%20%2B%20ADRs-5b7387)
+![License](https://img.shields.io/badge/license-MIT-2e7d5b)
 
 ![Architecture overview](docs/diagrams/architecture-overview.svg)
 
@@ -409,4 +410,9 @@ listed above.
 
 ## License
 
-See [LICENSE](LICENSE).
+[MIT](LICENSE) © 2026 Ahmed Maher.
+
+The license covers this repository's documentation, diagrams and tooling. It
+is not a warranty that the architecture described here is correct or safe for
+your environment — see the Disclaimer above and the gaps listed in
+[docs/security-model.md](docs/security-model.md).
