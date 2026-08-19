@@ -19,7 +19,7 @@ LICENSE     text
 *.svg       text linguist-generated=true
 
 # Diagram sources are the artefact under review.
-docs/diagrams/sources/*.d2  linguist-detectable=true
+docs/assets/diagrams/sources/*.d2  linguist-detectable=true
 
 # Never normalise binaries, should any be added.
 *.png       binary

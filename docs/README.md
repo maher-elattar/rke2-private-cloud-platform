@@ -57,12 +57,11 @@ where it rests on reasoning about the design, it says that instead.
 
 ### Reference
 
-- **[diagrams/](diagrams/)** — five diagrams as D2 source plus rendered SVG.
+- **[assets/diagrams/](assets/diagrams/)** — figures from the published
+  articles, plus five diagrams as D2 source with committed SVG renders.
 - **[articles.md](articles.md)** — the two published articles this
   architecture was originally written up in, and how they relate to this
   repository.
-- **[runbooks/](runbooks/)** — planned. Operational procedures, once there are
-  procedures that have actually been executed.
 
 ## How claims are qualified
 
@@ -71,17 +70,13 @@ useful if you can tell design from evidence:
 
 | Term | Means |
 | --- | --- |
-| **Implemented** | Deployed and running in the source environment |
-| **Validated** | A specific command was run and its output checked. The full list is in [case-study.md](case-study.md#validation-performed) |
-| **Predicted** | Derived from the architecture and component documentation, not observed. All of [failure-model.md](failure-model.md) is in this category |
-| **Planned** | Not built. See [ROADMAP.md](../ROADMAP.md) for the phase |
-
-Nothing in this repository is deployed by this repository yet. See the status
-table in the [root README](../README.md#public-reference-implementation-status).
+| **Implemented** | Deployed and running |
+| **Validated** | A command was run and its output checked — see [case-study.md](case-study.md#validation-performed) |
+| **Predicted** | Reasoned from the architecture, not observed. All of [failure-model.md](failure-model.md) is in this category |
 
 ## Conventions
 
-**Synthetic values throughout.** `example.com`, `host-01`–`host-03`,
+**One example topology throughout.** `example.com`, `host-01`–`host-03`,
 `rke2-cp-01`–`rke2-cp-03`, `203.0.113.10` (RFC 5737 documentation range),
 `10.10.0.0/16` and `192.168.100.0/24` (RFC 1918), VLAN 101 and 102. The
 authoritative set is [`config/examples/lab.yaml`](../config/examples/lab.yaml);
@@ -91,6 +86,6 @@ that nothing else has crept in.
 
 **Gaps are stated, not deferred.** Missing backups, absent monitoring, no
 admission control on hostname ownership, no NetworkPolicy — these appear in the
-documents where they matter rather than only in the roadmap. A design that
+documents where they matter rather than tucked away. A design that
 documents only what it does well is not describing a system anyone has to
 operate.

@@ -54,20 +54,12 @@ The distinction is used consistently and matters more than the prose:
 
 | Term | Means |
 | --- | --- |
-| **Implemented** | Deployed and running in the source environment |
+| **Implemented** | Deployed and running |
 | **Validated** | A command was run and its output checked |
 | **Predicted** | Reasoned from the design, not observed |
-| **Planned** | Not built |
 
 Do not promote a claim from *predicted* to *validated* without the evidence
-that justifies it, and put that evidence in [`evidence/`](evidence/).
-
-### Do not make the repository look more complete than it is
-
-The [status table](README.md#public-reference-implementation-status) separates
-what the source environment ran from what this repository provides. Keep it
-accurate. A PR that adds a capability must update that row; a PR that adds
-documentation about a capability must not.
+that justifies it.
 
 ## Before opening a PR
 
@@ -89,8 +81,8 @@ The documentation has a consistent voice and it is worth matching:
 
 - **State the cost of every decision.** A decision documented only by its
   benefits has not been documented.
-- **Say what is missing.** Gaps appear in the document where they matter, not
-  only in the roadmap.
+- **Say what is missing.** Gaps appear in the document where they matter,
+  not tucked away at the end.
 - **Explain the reasoning, not just the configuration.** `numberOfReplicas: 2`
   is a setting; *two replicas because losing two of three nodes already costs
   etcd quorum* is the useful part.
@@ -110,14 +102,6 @@ dismisses options in a sentence each, the decision has not been examined.
 Never edit an accepted ADR to reflect a change of mind — write a new one that
 supersedes it, and mark the original. The record of what was believed at the
 time is the point.
-
-## Adding to a planned directory
-
-`terraform/`, `ansible/`, `helmfile/`, `kubernetes/`, `tests/` and `evidence/`
-are empty on purpose, and each README states what belongs there and which
-phase populates it. Please read it before adding files — a partial
-implementation that makes a directory look populated is worse than an honest
-empty one.
 
 ## Commits
 

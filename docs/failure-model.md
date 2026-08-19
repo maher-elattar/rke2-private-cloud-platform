@@ -379,14 +379,14 @@ restore and record how long it takes.
 
 Independent of any single failure:
 
-| Gap | Effect | Phase |
-| --- | --- | --- |
-| No monitoring or alerting | Every failure above is detected by a person noticing, not by a system reporting | v0.3 |
-| No backups (volumes or etcd) | Several scenarios have no recovery path at all | v0.3 |
-| No rehearsed recovery procedures | Recovery times are unknown; the procedures are untested | v0.3 |
-| No chaos or failure testing | This entire document is prediction rather than observation | v0.3 |
-| No resource quotas | A tenant workload can starve a control plane sharing its node | v0.2 |
-| No NetworkPolicy | A compromised pod can reach every other pod and Service | v0.2 |
+| Gap | Effect |
+| --- | --- |
+| No monitoring or alerting | Every failure above is detected by a person noticing, not by a system reporting |
+| No backups (volumes or etcd) | Several scenarios have no recovery path at all |
+| No rehearsed recovery procedures | Recovery times are unknown; the procedures are untested |
+| No chaos or failure testing | This entire document is prediction rather than observation |
+| No resource quotas | A tenant workload can starve a control plane sharing its node |
+| No NetworkPolicy | A compromised pod can reach every other pod and Service |
 
 The first and last rows compound the rest. Undetected failures persist until
 something else breaks, and the second failure is the one that gets
@@ -405,5 +405,5 @@ Throughout this documentation:
   Everything in the *Future validation* sections above is in this category.
 
 No failure scenario in this document has been tested. Building that test
-suite is [v0.3](../ROADMAP.md) work, and it is the difference between a
-design that should survive a node loss and a platform known to.
+suite is the difference between a design that should survive a node loss and
+a platform known to.

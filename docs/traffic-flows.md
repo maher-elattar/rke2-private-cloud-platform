@@ -12,7 +12,7 @@ All addresses are synthetic; see [`config/examples/lab.yaml`](../config/examples
 
 A client on the internet requests `https://app.example.com/`.
 
-![Gateway and TLS flow](diagrams/gateway-tls-flow.svg)
+![Gateway and TLS flow](assets/diagrams/rendered/gateway-tls-flow.svg)
 
 ```text
 Client
@@ -131,7 +131,7 @@ limits, and a routing mistake against production turns one problem into two.
 Pod A on `rke2-cp-01` (`10.42.0.25`) sends to Pod B on `rke2-cp-02`
 (`10.42.4.30`).
 
-![Network routing](diagrams/network-routing.svg)
+![Network routing](assets/diagrams/rendered/network-routing.svg)
 
 ```text
 Pod A  10.42.0.25
@@ -238,7 +238,7 @@ An administrator on an authorised device reaches an internal service — a
 storage UI, a flow-observability UI, a database console — that has no public
 hostname.
 
-![Private access](diagrams/private-access.svg)
+![Private access](assets/diagrams/rendered/private-access.svg)
 
 ```text
 Authorised administrative device

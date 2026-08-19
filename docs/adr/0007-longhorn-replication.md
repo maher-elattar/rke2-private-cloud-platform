@@ -185,7 +185,7 @@ and version-controlled rather than a chart value.
   rebuild during a node outage, which is the worst possible moment.
 
 - **Configure a backup target before this holds data that matters.** This is
-  the platform's most significant gap. See [ROADMAP.md](../../ROADMAP.md) v0.3.
+  the platform's most significant gap.
 
 - **Workloads can override the default.** Two replicas is the platform
   default, not a cap. A workload whose durability requirements justify the

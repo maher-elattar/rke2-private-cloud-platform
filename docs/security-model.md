@@ -3,11 +3,9 @@
 Trust boundaries, what is enforced at each one, and — at least as important —
 what is not.
 
-Two things this document deliberately does. It separates **what the source
-implementation actually enforced** from **what is planned for this public
-reconstruction**. And it names gaps in plain language rather than describing
-them as future enhancements. A platform's security posture is what it enforces
-today, not what its roadmap says.
+This document names gaps in plain language rather than describing them as
+future enhancements. A platform's security posture is what it enforces today,
+not what it intends to.
 
 ---
 
@@ -80,9 +78,8 @@ plainly rather than leaving implicit.
   no reason for it to be reachable from the internet: only nodes on the
   private network need it.
 
-**Improvement planned for this reconstruction:** source-range restriction on
-both ports, expressed in the configuration contract rather than clicked into a
-console.
+**The stronger posture** is a source-range restriction on both ports,
+expressed in the configuration contract rather than clicked into a console.
 
 ---
 
@@ -101,12 +98,11 @@ a node to join as a *server* — control plane and etcd member. Compromise is
 equivalent to cluster compromise. It must live in a secret store, never in
 version control, and rotating it re-keys the cluster.
 
-**`write-kubeconfig-mode: "0644"`** was set in the source implementation.
-That makes the admin kubeconfig world-readable on the node filesystem, which
-is convenient during a build and wrong afterwards: any local user or any
-container that mounts that path reads cluster-admin credentials. This
-reconstruction defaults to `0600` and treats the wider mode as a bootstrap-only
-convenience.
+**`write-kubeconfig-mode`** deserves attention. `0644` makes the admin
+kubeconfig world-readable on the node filesystem, which is convenient during a
+build and wrong afterwards: any local user, or any container that mounts that
+path, reads cluster-admin credentials. `0600` is the correct steady state, and
+the wider mode is a bootstrap-only convenience.
 
 ---
 
@@ -142,10 +138,9 @@ networks.
 The source implementation also granted `SYS_RESOURCE` and `SYS_ADMIN` to that
 container. `SYS_ADMIN` in particular is close to root-equivalent, and it is
 the kind of capability that gets added while making something work and never
-removed afterwards. **Improvement planned for this reconstruction:** run the
-router with the minimum capability set that actually works — `NET_ADMIN` plus
-the required sysctl — and document why anything beyond that is needed if it
-turns out to be.
+removed afterwards. **The correct posture** is the minimum capability set that
+actually works — `NET_ADMIN` plus the required sysctl — with anything beyond
+that documented and justified.
 
 ---
 
@@ -169,15 +164,15 @@ turns out to be.
 | No encryption-at-rest configuration | Node disk access is Secret access |
 | Substitution was manual | A manual step before `kubectl apply` is a step that eventually gets skipped or done wrong |
 
-**Improvements planned for this reconstruction:**
+**What closes these:**
 
-- Encrypted secrets at rest in Git (SOPS with age) so that what is committed
-  is ciphertext and the plaintext never exists in the repository.
+- Encrypted secrets at rest in Git (SOPS with age), so what is committed is
+  ciphertext and the plaintext never exists in the repository.
 - Kubernetes encryption-at-rest enabled for Secret resources.
 - Secret material resolved by the deployment pipeline, not by an operator
   editing a file.
-- `scripts/check-public-safety.sh` and Gitleaks in CI, so that a mistake here
-  is caught before it becomes a published mistake.
+- `scripts/check-public-safety.sh` and Gitleaks in CI, so a mistake here is
+  caught before it becomes a published one.
 
 ---
 
@@ -255,9 +250,9 @@ Does this tenant own this hostname?
 
 backed by authoritative tenant-to-domain records.
 
-**Status: not implemented, in either the source implementation or this
-reconstruction.** It is named here rather than buried because a platform that
-looks multi-tenant but enforces tenancy by operator discipline should say so.
+**Status: not implemented.** It is named here rather than buried, because a
+platform that looks multi-tenant but enforces tenancy by operator discipline
+should say so.
 
 ---
 
@@ -279,7 +274,7 @@ and not a backup. See [storage-design.md](storage-design.md).
 
 ## 9. Supply chain and CI
 
-**Source implementation risks:**
+**Risks in the deployed stack:**
 
 | Risk | Detail |
 | --- | --- |
@@ -289,7 +284,7 @@ and not a backup. See [storage-design.md](storage-design.md).
 | No signature verification | Nothing verifies chart or image provenance |
 | No SBOM or vulnerability scanning | Unknown exposure to published CVEs |
 
-**Reconstruction risks (this repository, today):**
+**Risks in this repository:**
 
 | Risk | Control |
 | --- | --- |
@@ -298,13 +293,12 @@ and not a backup. See [storage-design.md](storage-design.md).
 | Untrusted GitHub Actions | Workflows use pinned actions, `permissions: contents: read`, and require no infrastructure credentials |
 | Malicious pull request | Workflows run no deployment steps and hold no secrets |
 
-**Improvements planned for v0.2:**
+**What closes these:**
 
 - Pin container images by digest, never `latest`.
 - Verify installer checksums instead of piping to a shell.
-- Pin Helm chart versions in Helmfile, which the source implementation already
-  did for most components.
-- Add SBOM generation and image scanning to CI.
+- Pin every Helm chart version, as the platform components already are.
+- SBOM generation and image scanning in CI.
 
 ---
 
@@ -312,18 +306,18 @@ and not a backup. See [storage-design.md](storage-design.md).
 
 Ordered by how much they would matter if this platform held production data.
 
-| # | Limitation | Impact | Status |
-| --- | --- | --- | --- |
-| 1 | No backups of volumes or etcd | Total data loss from corruption, ransomware or site failure | Planned v0.3 |
-| 2 | No admission control on hostname ownership | Tenant boundary depends on operator discipline | Not planned before multi-tenant self-service |
-| 3 | No NetworkPolicy | A compromised pod reaches everything | Planned v0.2 |
-| 4 | No encryption at rest — Secrets or volumes | Node disk access is credential and data access | Planned v0.2 |
-| 5 | API and supervisor ports exposed to the internet | Broad authentication surface | Planned v0.2 — source-range restriction |
-| 6 | Router pod holds `SYS_ADMIN` in the source implementation | Near root-equivalent capability in the workload plane | Planned v0.2 — reduce to minimum |
-| 7 | No resource quotas | Tenant workload can degrade the control plane on the same node | Planned v0.2 |
-| 8 | Mutable image tags | Unreviewed code after a restart | Planned v0.2 |
-| 9 | `write-kubeconfig-mode: 0644` | World-readable admin credentials on the node | Planned v0.2 — default to `0600` |
-| 10 | No monitoring, alerting or audit-log review | Compromise and failure both go unnoticed | Planned v0.3 |
+| # | Limitation | Impact |
+| --- | --- | --- |
+| 1 | No backups of volumes or etcd | Total data loss from corruption, ransomware or site failure |
+| 2 | No admission control on hostname ownership | Tenant boundary depends on operator discipline |
+| 3 | No NetworkPolicy | A compromised pod reaches everything |
+| 4 | No encryption at rest — Secrets or volumes | Node disk access is credential and data access |
+| 5 | API and supervisor ports exposed to the internet | Broad authentication surface |
+| 6 | Router pod holds `SYS_ADMIN` | Near root-equivalent capability in the workload plane |
+| 7 | No resource quotas | Tenant workload can degrade the control plane on the same node |
+| 8 | Mutable image tags | Unreviewed code after a restart |
+| 9 | `write-kubeconfig-mode: 0644` | World-readable admin credentials on the node |
+| 10 | No monitoring, alerting or audit-log review | Compromise and failure both go unnoticed |
 
 ---
 
@@ -333,5 +327,4 @@ Security issues in **this repository** — a leaked identifier, a secret in
 history, an unsafe example — should be reported per [SECURITY.md](../SECURITY.md).
 
 This repository contains no live infrastructure, no credentials and no
-connection to any running system. It is documentation and, in later phases,
-automation source.
+connection to any running system.

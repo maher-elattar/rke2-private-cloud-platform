@@ -40,8 +40,6 @@ It exists now, before the automation, for two reasons:
 | v0.2 | `helmfile/` | `platform.*`, `kubernetes.podCIDR`, `kubernetes.serviceCIDR` |
 | v0.3 | `tests/` | the whole document, as the expected state to assert against |
 
-See [ROADMAP.md](../ROADMAP.md).
-
 ## Rules for values in this directory
 
 - **Synthetic only.** Every address, VLAN ID, hostname and domain committed

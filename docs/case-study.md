@@ -1,11 +1,10 @@
 # Case study
 
-An engineering account of building the platform this repository reconstructs:
-what the constraints were, which decisions were load-bearing, what actually
-broke, and what I would do differently.
+An engineering account of building this platform: what the constraints were,
+which decisions were load-bearing, what actually broke, and what I would do
+differently.
 
-Written from the perspective of the engineer who built it. All identifiers,
-addresses and hostnames here are the synthetic public equivalents — see
+All identifiers, addresses and hostnames here use the example topology — see
 [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
 ---
@@ -370,8 +369,8 @@ knows.
 
 ## Validation performed
 
-What was actually run and checked, rather than assumed. This list is the basis
-for every "validated" claim in this repository.
+What was actually run and checked, rather than assumed. These are the checks that
+back every claim in this repository.
 
 **Network substrate**
 
@@ -569,8 +568,7 @@ can-i`, `kubectl describe`, and reading settings back out of the cluster.
 
 ## Known risks
 
-Stated as risks rather than as roadmap items, because that is what they are
-until they are closed.
+Stated as risks, because that is what they are until they are closed.
 
 1. **No backups.** Not of volumes, not of etcd. Corruption, ransomware,
    accidental mass deletion and site loss all have no recovery path.
@@ -634,23 +632,3 @@ The ordering is deliberate. Backups and monitoring come first because they
 change the consequences of everything else being wrong.
 
 ---
-
-## Public reconstruction roadmap
-
-This repository is the clean-room public reconstruction. It contains no
-company identifiers, no real addresses, no credentials, and no connection to
-any running system.
-
-| Phase | Contents | Status |
-| --- | --- | --- |
-| **v0.1** | Architecture documentation, diagrams as code, ADRs, failure and security models, this case study, configuration contract, publication-safety tooling | **Current** |
-| **v0.2** | Terraform, Ansible, RKE2 bootstrap, Helmfile, platform manifests | Planned |
-| **v0.3** | CI validation, idempotence checks, lab acceptance tests, failure testing, backup/restore rehearsal, evidence collection | Planned |
-| **v1.0** | Clean end-to-end deployment, compatibility matrix, validated recovery, evidence bundle, stable release | Planned |
-
-The deliberate ordering: architecture and the public/private boundary first,
-automation second. Publishing automation that encodes an undocumented design —
-or a leaked identifier — is harder to correct than publishing the design
-first and building on it.
-
-See [ROADMAP.md](../ROADMAP.md).

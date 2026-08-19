@@ -132,5 +132,5 @@ would carry nothing.
   that network, and between them all IP traffic must pass.
 - **A new node means three interfaces, two VLAN attachments, one static route
   and two identity settings.** This is exactly the kind of repeated,
-  error-prone work that should be automated — see
-  [ROADMAP.md](../../ROADMAP.md) v0.2.
+  error-prone work that belongs in configuration management rather than in a
+  checklist.

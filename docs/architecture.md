@@ -8,7 +8,7 @@ storage, and a private administrative path.
 Every address, hostname and identifier on this page is synthetic. The
 authoritative values live in [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
-![Architecture overview](diagrams/architecture-overview.svg)
+![Architecture overview](assets/diagrams/rendered/architecture-overview.svg)
 
 ---
 

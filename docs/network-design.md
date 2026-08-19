@@ -5,7 +5,7 @@ encapsulation. This document explains each choice and what it costs.
 
 All addresses are synthetic; see [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
-![Network routing](diagrams/network-routing.svg)
+![Network routing](assets/diagrams/rendered/network-routing.svg)
 
 ---
 

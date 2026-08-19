@@ -78,7 +78,7 @@ plain SVG text nodes, so an identifier in a diagram is found the same way as
 one in a Markdown file. Embedded base64 raster images are flagged separately,
 because their content cannot be inspected this way — which is one of several
 reasons the diagrams are vector, generated from
-[D2 sources](../docs/diagrams/sources), and not screenshots.
+[D2 sources](../docs/assets/diagrams/sources), and not screenshots.
 
 ### Relationship to Gitleaks
 
@@ -98,8 +98,8 @@ documentation.
 ## What does not belong here
 
 - Deployment scripts. Automation lives in
-  [`../terraform/`](../terraform/), [`../ansible/`](../ansible/) and
-  [`../helmfile/`](../helmfile/).
+  `terraform/`, `ansible/` and
+  `helmfile/`.
 - Anything requiring cluster or provider credentials.
 - Anything with a real hostname, address or identifier in it.
 
@@ -109,5 +109,5 @@ documentation.
 - A `--help` that explains itself without needing this README.
 - Meaningful exit codes.
 - No network access and no credentials.
-- Add it to the [`Makefile`](../Makefile) if it is something anyone will run
+- Add it to the `Makefile` if it is something anyone will run
   more than once.

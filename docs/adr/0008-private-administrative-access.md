@@ -139,8 +139,8 @@ work this decision exists to remove.
 - **The source implementation also granted `SYS_RESOURCE` and `SYS_ADMIN`.**
   `SYS_ADMIN` in particular is close to root-equivalent. This is the kind of
   capability that gets added while making something work and is never removed.
-  **Planned improvement:** reduce to the minimum set that actually works and
-  document why anything beyond `NET_ADMIN` is required, if it turns out to be.
+  **The correct posture** is the minimum set that actually works, with
+  anything beyond `NET_ADMIN` documented and justified.
 - **The services behind the mesh have no authentication of their own.**
   Reaching the network is reaching the service. A compromised authorised
   device has direct access to every internal UI.

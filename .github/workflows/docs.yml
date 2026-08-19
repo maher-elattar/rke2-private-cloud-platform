@@ -92,7 +92,7 @@ jobs:
       - name: Every D2 source compiles
         run: |
           fail=0
-          for f in docs/diagrams/sources/*.d2; do
+          for f in docs/assets/diagrams/sources/*.d2; do
             if ! d2 --layout elk --theme 0 --pad 40 "$f" /dev/null >/dev/null 2>&1; then
               echo "::error file=$f::D2 source does not compile"
               fail=1
@@ -104,8 +104,8 @@ jobs:
       - name: Every source has a committed SVG
         run: |
           fail=0
-          for f in docs/diagrams/sources/*.d2; do
-            svg="docs/diagrams/$(basename "$f" .d2).svg"
+          for f in docs/assets/diagrams/sources/*.d2; do
+            svg="docs/assets/diagrams/rendered/$(basename "$f" .d2).svg"
             if [ ! -f "$svg" ]; then
               echo "::error file=$f::no committed render at $svg"
               fail=1
@@ -117,11 +117,11 @@ jobs:
         run: |
           # A stale render is worse than no render: the source says one thing
           # and the published picture says another.
-          for f in docs/diagrams/sources/*.d2; do
-            svg="docs/diagrams/$(basename "$f" .d2).svg"
+          for f in docs/assets/diagrams/sources/*.d2; do
+            svg="docs/assets/diagrams/rendered/$(basename "$f" .d2).svg"
             d2 --layout elk --theme 0 --pad 40 "$f" "/tmp/$(basename "$svg")" >/dev/null 2>&1
           done
-          if ! diff -q <(sed 's/d2-[0-9]*//g' docs/diagrams/architecture-overview.svg) \
+          if ! diff -q <(sed 's/d2-[0-9]*//g' docs/assets/diagrams/rendered/architecture-overview.svg) \
                        <(sed 's/d2-[0-9]*//g' /tmp/architecture-overview.svg) >/dev/null; then
             echo "::warning::rendered SVGs differ from sources — run 'make diagrams' and commit"
           else
@@ -136,19 +136,3 @@ jobs:
 
       - name: Expected files exist
         run: make structure
-
-      - name: No fabricated implementation files in planned directories
-        run: |
-          # These directories are documented as Planned. A stray file makes
-          # the repository look more complete than it is.
-          fail=0
-          for d in terraform ansible helmfile kubernetes tests evidence; do
-            extra=$(find "$d" -type f ! -name 'README.md' 2>/dev/null || true)
-            if [ -n "$extra" ]; then
-              echo "::warning::$d contains files beyond README.md — update the"
-              echo "status table in README.md and the directory README if this"
-              echo "is a real implementation:"
-              echo "$extra"
-            fi
-          done
-          exit $fail

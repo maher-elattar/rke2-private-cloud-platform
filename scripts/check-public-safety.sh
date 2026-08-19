@@ -326,6 +326,9 @@ CHECKS_RUN=$((CHECKS_RUN + 1))
 # 0.0.0.0, and the Kubernetes CIDRs used throughout (10.x is RFC 1918 anyway).
 ip_hits=$(printf '%s\n' "${FILES[@]}" | while IFS= read -r f; do
   [[ -f "$f" ]] || continue
+  # Upstream vendor logos are path data. Long coordinate runs in them
+  # can match the dotted-quad pattern without being addresses.
+  case "$f" in docs/assets/logos/*) continue ;; esac
   case "$f" in
     *.svg|*.d2|*.md|*.yaml|*.yml|*.sh|*.toml|Makefile) ;;
     *) continue ;;
@@ -350,10 +353,11 @@ CHECKS_RUN=$((CHECKS_RUN + 1))
 # Allowed suffixes are matched as suffixes, so Kubernetes API groups
 # (gateway.networking.k8s.io, driver.longhorn.io, ...) are covered by their
 # base domain rather than needing an entry each.
-ALLOWED_DOMAIN_SUFFIXES='example\.(com|net|org)|k8s\.io|kubernetes\.io|cilium\.io|traefik\.io|longhorn\.io|cert-manager\.io|rke2\.io|netbird\.io|jetstack\.io|quay\.io|docker\.io|ghcr\.io|github\.com|githubusercontent\.com|github\.io|medium\.com|d2lang\.com|terrastruct\.com|letsencrypt\.org|debian\.org|proxmox\.com|w3\.org|shields\.io|creativecommons\.org|opensource\.org|spdx\.org|mozilla\.org|semver\.org|keepachangelog\.com|editorconfig\.org|nginx\.com'
+ALLOWED_DOMAIN_SUFFIXES='example\.(com|net|org)|k8s\.io|kubernetes\.io|cilium\.io|traefik\.io|longhorn\.io|cert-manager\.io|rke2\.io|netbird\.io|jetstack\.io|quay\.io|docker\.io|ghcr\.io|github\.com|githubusercontent\.com|github\.io|medium\.com|d2lang\.com|terrastruct\.com|letsencrypt\.org|debian\.org|proxmox\.com|w3\.org|ebpf\.io|etcd\.io|docs\.rke2\.io|shields\.io|creativecommons\.org|opensource\.org|spdx\.org|mozilla\.org|semver\.org|keepachangelog\.com|editorconfig\.org|nginx\.com'
 
 domain_hits=$(printf '%s\n' "${FILES[@]}" | while IFS= read -r f; do
   [[ -f "$f" ]] || continue
+  case "$f" in docs/assets/logos/*) continue ;; esac
   case "$f" in
     *.svg|*.d2|*.md|*.yaml|*.yml|*.toml) ;;
     *) continue ;;

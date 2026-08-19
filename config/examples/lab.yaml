@@ -2,18 +2,13 @@
 # RKE2 Private Cloud Platform — example platform configuration
 # =============================================================================
 #
-# STATUS: documentation and configuration contract only.
+# The single machine-readable description of a platform instance: how many
+# failure domains exist, what the three networks are, which addresses each
+# node takes, and how the platform components are configured.
 #
-# Nothing consumes this file in v0.1. It exists so that the architecture
-# described in docs/ has one authoritative, machine-readable expression of
-# its inputs, and so that the automation added in v0.2 has a schema to
-# target rather than inventing one later.
-#
-# Planned consumers (see ROADMAP.md):
-#   terraform/  — hypervisor networks, bridges, VM definitions, disks
-#   ansible/    — host network config, OS prerequisites, RKE2 server config
-#   helmfile/   — Cilium, Traefik, cert-manager and Longhorn values
-#   tests/      — assertions about the cluster that results
+# It is the one place an operator states what their environment is. Everything
+# else — hypervisor networks, VM definitions, RKE2 server config, Helm values —
+# is derived from it rather than restated.
 #
 # EVERY VALUE BELOW IS SYNTHETIC.
 # Addresses come from ranges reserved for documentation and private use:

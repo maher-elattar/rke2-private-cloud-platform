@@ -70,7 +70,7 @@ paths = [
   # Enumerates the categories of identifier to scan for; contains none.
   '''\.public-safety-identifiers\.example$''',
   # Generated from the .d2 sources; scanned as text by the safety script.
-  '''docs/diagrams/.*\.svg$''',
+  '''docs/assets/diagrams/.*\.svg$''',
 ]
 
 regexes = [

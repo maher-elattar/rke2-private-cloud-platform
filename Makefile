@@ -7,8 +7,8 @@ SHELL       := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-D2_SRC  := $(wildcard docs/diagrams/sources/*.d2)
-D2_SVG  := $(patsubst docs/diagrams/sources/%.d2,docs/diagrams/%.svg,$(D2_SRC))
+D2_SRC  := $(wildcard docs/assets/diagrams/sources/*.d2)
+D2_SVG  := $(patsubst docs/assets/diagrams/sources/%.d2,docs/assets/diagrams/rendered/%.svg,$(D2_SRC))
 D2_OPTS := --layout elk --theme 0 --pad 40
 
 .PHONY: help
@@ -60,16 +60,14 @@ links: ## Check internal Markdown links resolve
 structure: ## Verify the expected repository structure exists
 	@echo "checking repository structure..."
 	@fail=0; \
-	for p in README.md LICENSE SECURITY.md CONTRIBUTING.md ROADMAP.md Makefile \
+	for p in README.md LICENSE SECURITY.md CONTRIBUTING.md Makefile \
 	         .editorconfig .gitignore .gitattributes .markdownlint.json .gitleaks.toml \
 	         config/README.md config/examples/lab.yaml \
-	         terraform/README.md ansible/README.md helmfile/README.md \
-	         kubernetes/README.md scripts/README.md scripts/check-public-safety.sh \
-	         tests/README.md evidence/README.md \
+	         scripts/README.md scripts/check-public-safety.sh \
 	         docs/README.md docs/architecture.md docs/network-design.md \
 	         docs/traffic-flows.md docs/failure-model.md docs/storage-design.md \
 	         docs/security-model.md docs/case-study.md docs/articles.md \
-	         docs/adr/README.md docs/diagrams/README.md docs/runbooks/README.md \
+	         docs/adr/README.md docs/assets/diagrams/README.md \
 	         .github/workflows/docs.yml .github/workflows/security.yml \
 	         .github/pull_request_template.md .github/ISSUE_TEMPLATE/config.yml; do \
 	  [ -f "$$p" ] || { echo "  MISSING  $$p"; fail=1; }; \
@@ -79,8 +77,8 @@ structure: ## Verify the expected repository structure exists
 	done; \
 	for d in architecture-overview network-routing gateway-tls-flow \
 	         storage-failure-domains private-access; do \
-	  [ -f "docs/diagrams/$$d.svg" ] || { echo "  MISSING  docs/diagrams/$$d.svg"; fail=1; }; \
-	  [ -f "docs/diagrams/sources/$$d.d2" ] || { echo "  MISSING  docs/diagrams/sources/$$d.d2"; fail=1; }; \
+	  [ -f "docs/assets/diagrams/rendered/$$d.svg" ] || { echo "  MISSING  docs/assets/diagrams/rendered/$$d.svg"; fail=1; }; \
+	  [ -f "docs/assets/diagrams/sources/$$d.d2" ] || { echo "  MISSING  docs/assets/diagrams/sources/$$d.d2"; fail=1; }; \
 	done; \
 	[ $$fail -eq 0 ] && echo "  structure ok" || exit 1
 
@@ -114,7 +112,7 @@ publish-check: check gitleaks check-safety-history diagrams-check ## Full pre-pu
 .PHONY: diagrams
 diagrams: $(D2_SVG) ## Render all diagrams from their D2 sources
 
-docs/diagrams/%.svg: docs/diagrams/sources/%.d2
+docs/assets/diagrams/rendered/%.svg: docs/assets/diagrams/sources/%.d2
 	@command -v d2 >/dev/null 2>&1 \
 		|| { echo "d2 not installed: https://d2lang.com/tour/install"; exit 2; }
 	@echo "rendering $< -> $@"
@@ -126,7 +124,7 @@ diagrams-check: ## Verify every D2 source compiles and has a committed SVG
 		|| { echo "  SKIP  d2 not installed — cannot verify diagram sources"; exit 0; }
 	@fail=0; \
 	for f in $(D2_SRC); do \
-	  out="docs/diagrams/$$(basename "$$f" .d2).svg"; \
+	  out="docs/assets/diagrams/rendered/$$(basename "$$f" .d2).svg"; \
 	  d2 $(D2_OPTS) "$$f" /dev/null >/dev/null 2>&1 \
 	    || { echo "  FAILED TO COMPILE  $$f"; fail=1; }; \
 	  [ -f "$$out" ] || { echo "  NO COMMITTED SVG  $$out"; fail=1; }; \

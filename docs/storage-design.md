@@ -7,7 +7,7 @@ what that does not cover.
 All names and addresses are synthetic; see
 [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
-![Storage and failure domains](diagrams/storage-failure-domains.svg)
+![Storage and failure domains](assets/diagrams/rendered/storage-failure-domains.svg)
 
 ---
 
@@ -249,7 +249,7 @@ Replication protects against **hardware failure**. Backups protect against
 **Current status: no backup target is configured.** Longhorn supports backing
 volumes up to S3-compatible or NFS targets, and RKE2 can take scheduled etcd
 snapshots. Neither is implemented. This is the platform's most significant
-operational gap and is tracked as required work in [ROADMAP.md](../ROADMAP.md).
+operational gap.
 
 ---
 
@@ -261,7 +261,6 @@ Beyond the missing backup target, three limitations are worth naming.
 rebuilding a replica after node loss, restoring etcd from a snapshot,
 reattaching a retained PV to a new PVC — have not been executed and timed.
 An untested recovery procedure is a hypothesis. Documented recovery drills are
-[v0.3](../ROADMAP.md) work.
 
 **Capacity is finite and unmonitored.** Two replicas of everything on a fixed
 per-node disk means usable capacity is roughly half the raw total, less
@@ -321,7 +320,7 @@ destroyed, proves the property the storage layer exists to provide.
 | Capacity exhaustion | Behaviour at the storage limit, and whether it degrades safely |
 | Reattaching a retained PV | That `Retain` is actually a recovery mechanism and not just deferred cleanup |
 
-These are [v0.3](../ROADMAP.md) work. Until they are executed, the honest
-statement about this storage layer is that it has been proven to persist data
+Until those are executed, the honest statement about this storage layer is
+that it has been proven to persist data
 across pod replacement and is designed to survive one node loss — not that
 node-loss survival has been demonstrated.

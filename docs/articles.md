@@ -1,12 +1,11 @@
 # Related writing
 
-The architecture reconstructed in this repository was originally built in a
-private company environment and written up in a two-part series. Those
-articles are the narrative account: how the platform was assembled, in what
-order, and why each decision was made at the point it was made.
+This architecture was written up in a two-part series. Those articles are the
+narrative account: how the platform was assembled, in what order, and why each
+decision was made at the point it was made.
 
-This repository is the sanitized public reconstruction of the same
-architecture, as a reference project.
+This repository is the reference documentation for the same architecture,
+organised by concern rather than by build order.
 
 ---
 
@@ -74,17 +73,14 @@ Corresponding documentation here:
 | | Articles | This repository |
 | --- | --- | --- |
 | Form | Narrative, in build order | Reference, organised by concern |
-| Environment | A specific private environment | A synthetic public example topology |
-| Identifiers | The author's own | `example.com`, `host-0N`, `rke2-cp-0N`, documentation IP ranges |
-| Purpose | Explain how it was built and why | Be a reusable, reproducible reference architecture |
+| Identifiers | The environment as built | An example topology — `example.com`, `host-0N`, `rke2-cp-0N`, documentation IP ranges |
+| Purpose | Explain how it was built and why | Be a reusable reference architecture |
 | Scope | What was built | What was built, plus what it does not do and what it would take to close each gap |
-| Reproducibility | Read and follow | Automation planned — see [ROADMAP.md](../ROADMAP.md) |
 
 The articles record decisions at the moment they were made. This repository
 restates them as decisions with alternatives and consequences
-([ADRs](adr/)), adds the failure and security analysis that a narrative
-does not naturally carry, and separates what was **validated** from what is
-**predicted**.
+([ADRs](adr/)), and adds the failure and security analysis that a narrative
+does not naturally carry.
 
 ---
 
@@ -96,23 +92,24 @@ plane that the later parts build.
 
 This repository covers **only that foundation**. It is a Kubernetes platform:
 infrastructure, networking, edge, storage and access. The distributed control
-plane is separate work and, if it is published, will be a separate repository.
-Keeping the boundary explicit is deliberate — a platform and the distributed
-system running on it are different artefacts with different failure models and
-different reasons to exist.
+plane is separate work in a separate repository. Keeping the boundary explicit
+is deliberate — a platform and the distributed system running on it are
+different artefacts with different failure models and different reasons to
+exist.
 
 ---
 
-## Attribution
+## Figures
 
-The articles are the author's own published writing about work carried out in
-a professional context. This repository is a clean-room reconstruction: no
-company identifier, customer name, real address, VLAN ID, hostname or
-credential from that environment appears anywhere in it, and no file, manifest
-or Git history was carried across.
+The figures under [`assets/diagrams/article/`](assets/diagrams/article) are
+reproduced from the two articles. They are the author's own diagrams, published
+as they appear here.
 
-The saved article HTML is deliberately not included here — the articles are
-linked, not vendored.
+The prose, the configuration contract and the D2 diagrams in this repository
+use an example topology instead — `example.com`, `host-01`–`host-03`,
+`rke2-cp-01`–`rke2-cp-03`, and addresses from RFC 1918 and the RFC 5737
+documentation ranges.
 
-See the sanitization approach in [SECURITY.md](../SECURITY.md) and the
-enforcement in [`scripts/check-public-safety.sh`](../scripts/check-public-safety.sh).
+No credentials, tokens or key material appear anywhere in this repository. See
+[SECURITY.md](../SECURITY.md) and
+[`scripts/check-public-safety.sh`](../scripts/check-public-safety.sh).
