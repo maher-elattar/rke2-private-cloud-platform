@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""doctor - validate an environment configuration before anything is built.
+
+Two kinds of check run here.
+
+The first is schema validation against config/schema.json, which catches
+structural mistakes: a missing field, a malformed address, a value outside its
+allowed set.
+
+The second is the interesting one. A schema can say that `nodeIP` is a valid
+IPv4 address. It cannot say that `nodeIP` has to be the node's own pod-fabric
+address, that no two nodes may share a failure domain, or that the MTU has to
+be the same number in four different places. Those are the mistakes that
+produce a cluster which builds successfully and then misbehaves in ways that
+look like something else entirely, so they are worth catching before a single
+machine is created.
+
+Nothing here contacts a cluster, a hypervisor or a provider. It reads one file.
+
+Usage:
+    scripts/doctor [--config PATH] [--quiet]
+
+Environment:
+    PLATFORM_CONFIG   default configuration path
+
+Exit codes:
+    0  configuration is valid
+    1  findings
+    2  usage or environment error
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_PATH = REPO_ROOT / "config" / "schema.json"
+
+# Tools the deployment stages need. Absence is a warning, not a failure:
+# validating a configuration is useful on a machine that will never apply it.
+TOOLS = ("terraform", "ansible-playbook", "helmfile", "helm", "kubectl")
+
+
+class Out:
+    def __init__(self, quiet: bool = False) -> None:
+        colour = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+        self.red = "\033[0;31m" if colour else ""
+        self.grn = "\033[0;32m" if colour else ""
+        self.yel = "\033[0;33m" if colour else ""
+        self.dim = "\033[2m" if colour else ""
+        self.bld = "\033[1m" if colour else ""
+        self.rst = "\033[0m" if colour else ""
+        self.quiet = quiet
+        self.failures: list[str] = []
+        self.warnings: list[str] = []
+        self.checks = 0
+
+    def section(self, text: str) -> None:
+        if not self.quiet:
+            print(f"\n{self.bld}{text}{self.rst}")
+
+    def ok(self, text: str) -> None:
+        self.checks += 1
+        if not self.quiet:
+            print(f"  {self.grn}ok{self.rst}    {text}")
+
+    def fail(self, text: str, detail: str = "") -> None:
+        self.checks += 1
+        self.failures.append(text)
+        print(f"  {self.red}FAIL{self.rst}  {text}")
+        if detail:
+            for line in detail.splitlines():
+                print(f"        {self.dim}{line}{self.rst}")
+
+    def warn(self, text: str, detail: str = "") -> None:
+        self.checks += 1
+        self.warnings.append(text)
+        if not self.quiet:
+            print(f"  {self.yel}WARN{self.rst}  {text}")
+            if detail:
+                for line in detail.splitlines():
+                    print(f"        {self.dim}{line}{self.rst}")
+
+
+def load_yaml(path: Path):
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("doctor needs PyYAML: python3 -m pip install pyyaml")
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            return yaml.safe_load(fh)
+    except FileNotFoundError:
+        sys.exit(f"no configuration at {path}")
+    except Exception as exc:  # noqa: BLE001 - surface the parser's own message
+        sys.exit(f"{path}: {exc}")
+
+
+def check_schema(cfg, out: Out) -> None:
+    out.section("1. Schema")
+    try:
+        import jsonschema
+    except ImportError:
+        out.warn(
+            "jsonschema not installed - structural validation skipped",
+            "python3 -m pip install jsonschema",
+        )
+        return
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    errors = sorted(validator.iter_errors(cfg), key=lambda e: list(e.path))
+    if not errors:
+        out.ok("configuration matches config/schema.json")
+        return
+    for err in errors[:25]:
+        where = ".".join(str(p) for p in err.path) or "(root)"
+        out.fail(f"schema: {where}", err.message)
+
+
+def check_topology(cfg, out: Out) -> None:
+    """One node per failure domain, and every domain used."""
+    out.section("2. Failure domains")
+
+    domains = [d["name"] for d in cfg.get("failureDomains", [])]
+    nodes = cfg.get("nodes", [])
+
+    by_domain: dict[str, list[str]] = {}
+    for node in nodes:
+        by_domain.setdefault(node.get("failureDomain", "?"), []).append(
+            node.get("name", "?")
+        )
+
+    shared = {d: n for d, n in by_domain.items() if len(n) > 1}
+    if shared:
+        detail = "\n".join(f"{d}: {', '.join(n)}" for d, n in shared.items())
+        out.fail(
+            "two or more nodes share a failure domain",
+            detail
+            + "\netcd needs a majority. Two members on one machine means that"
+            "\nmachine's failure takes both, leaving one of three and no quorum.",
+        )
+    else:
+        out.ok("every node is in its own failure domain")
+
+    unknown = sorted(set(by_domain) - set(domains))
+    if unknown:
+        out.fail("node references an undeclared failure domain", ", ".join(unknown))
+    else:
+        out.ok("every node references a declared failure domain")
+
+    if len(nodes) < 3:
+        out.fail(f"{len(nodes)} node(s) declared; three is the minimum for etcd")
+    elif len(nodes) % 2 == 0:
+        out.warn(
+            f"{len(nodes)} nodes is an even number",
+            "An even member count adds a member without adding fault tolerance.",
+        )
+    else:
+        out.ok(f"{len(nodes)} nodes, an odd count that tolerates one loss")
+
+
+def check_addressing(cfg, out: Out) -> None:
+    """Addresses inside their subnets, and node identity on the right fabric."""
+    out.section("3. Addressing and node identity")
+
+    nets = cfg.get("networks", {})
+    try:
+        subnets = {
+            key: ipaddress.ip_network(net["subnet"])
+            for key, net in nets.items()
+            if isinstance(net, dict) and "subnet" in net
+        }
+    except ValueError as exc:
+        out.fail("a network subnet is not valid CIDR", str(exc))
+        return
+
+    bad_membership = []
+    bad_node_ip = []
+    bad_advertise = []
+
+    for node in cfg.get("nodes", []):
+        name = node.get("name", "?")
+        addrs = node.get("addresses", {})
+
+        for role, addr in addrs.items():
+            if role not in subnets:
+                continue
+            try:
+                if ipaddress.ip_address(addr) not in subnets[role]:
+                    bad_membership.append(
+                        f"{name}: {role} address {addr} is outside {subnets[role]}"
+                    )
+            except ValueError:
+                bad_membership.append(f"{name}: {role} address {addr} is malformed")
+
+        if "podFabric" in addrs and node.get("nodeIP") != addrs["podFabric"]:
+            bad_node_ip.append(
+                f"{name}: nodeIP {node.get('nodeIP')} != pod-fabric "
+                f"address {addrs['podFabric']}"
+            )
+        if "control" in addrs and node.get("advertiseAddress") != addrs["control"]:
+            bad_advertise.append(
+                f"{name}: advertiseAddress {node.get('advertiseAddress')} != "
+                f"control address {addrs['control']}"
+            )
+
+    if bad_membership:
+        out.fail("node address outside its network", "\n".join(bad_membership))
+    else:
+        out.ok("every node address is inside its network")
+
+    if bad_node_ip:
+        out.fail(
+            "nodeIP is not the node's pod-fabric address",
+            "\n".join(bad_node_ip)
+            + "\nnodeIP becomes the Kubernetes InternalIP, which the CNI uses as"
+            "\nthe next hop for remote pod CIDRs and storage uses for replica"
+            "\ntraffic. Point it elsewhere and the two fabrics collapse into one.",
+        )
+    else:
+        out.ok("nodeIP is on the pod fabric for every node")
+
+    if bad_advertise:
+        out.fail(
+            "advertiseAddress is not the node's control-fabric address",
+            "\n".join(bad_advertise)
+            + "\nThis is the address the API server hands to clients, and it has"
+            "\nto be on the fabric the load balancer is attached to.",
+        )
+    else:
+        out.ok("advertiseAddress is on the control fabric for every node")
+
+    # Cluster CIDRs must not collide with anything in the underlay.
+    k8s = cfg.get("kubernetes", {})
+    overlaps = []
+    for key in ("podCIDR", "serviceCIDR"):
+        if key not in k8s:
+            continue
+        try:
+            cluster_net = ipaddress.ip_network(k8s[key])
+        except ValueError:
+            out.fail(f"{key} is not valid CIDR", str(k8s[key]))
+            continue
+        for role, subnet in subnets.items():
+            if cluster_net.overlaps(subnet):
+                overlaps.append(f"{key} {cluster_net} overlaps {role} {subnet}")
+
+    if overlaps:
+        out.fail("cluster CIDR overlaps an underlay network", "\n".join(overlaps))
+    else:
+        out.ok("pod and Service CIDRs do not overlap the underlay")
+
+
+def check_mtu(cfg, out: Out) -> None:
+    """The same number in every place that has to agree."""
+    out.section("4. MTU consistency")
+
+    nets = cfg.get("networks", {})
+    control = nets.get("control", {}).get("mtu")
+    fabric = nets.get("podFabric", {}).get("mtu")
+    cni = cfg.get("platform", {}).get("cni", {}).get("mtu")
+
+    values = {"control fabric": control, "pod fabric": fabric, "CNI": cni}
+    present = {k: v for k, v in values.items() if v is not None}
+
+    if len(set(present.values())) <= 1:
+        out.ok(f"MTU is consistent at {next(iter(present.values()), 'unset')}")
+    else:
+        out.fail(
+            "MTU disagrees between layers",
+            "\n".join(f"{k}: {v}" for k, v in present.items())
+            + "\nThe value must hold at the fabric, the hypervisor bridge, the"
+            "\nguest interface and the CNI. One inconsistent hop does not fail"
+            "\nloudly: ping works, TLS completes, and large transfers break.",
+        )
+
+
+def check_bootstrap_endpoint(cfg, out: Out) -> None:
+    """The CNI must bootstrap against something that is not a Service."""
+    out.section("5. Bootstrap endpoint")
+
+    lb = cfg.get("loadBalancer", {})
+    endpoint = cfg.get("platform", {}).get("cni", {}).get("apiServerEndpoint", {})
+    host = endpoint.get("host")
+    valid = {lb.get("privateAddress"), lb.get("publicAddress")} - {None}
+
+    if not host:
+        out.fail("no CNI apiServerEndpoint declared")
+    elif host in valid:
+        out.ok(f"CNI bootstraps against the load balancer at {host}")
+    else:
+        out.fail(
+            f"CNI apiServerEndpoint {host} is not a load-balancer address",
+            "Valid: " + ", ".join(sorted(valid))
+            + "\nThe CNI cannot bootstrap through the kubernetes Service, because"
+            "\nService forwarding is what it is about to provide. It needs an"
+            "\nendpoint that exists independently of cluster networking.",
+        )
+
+    # The load balancer has to be reachable from the control fabric.
+    try:
+        private = ipaddress.ip_address(lb["privateAddress"])
+        control_net = ipaddress.ip_network(cfg["networks"]["control"]["subnet"])
+    except (KeyError, ValueError):
+        return
+
+    if private in control_net:
+        out.ok("load balancer is on the control fabric directly")
+        return
+
+    routes = cfg["networks"]["control"].get("staticRoutes") or []
+    covered = any(
+        private in ipaddress.ip_network(r["to"])
+        for r in routes
+        if "to" in r
+    )
+    if covered:
+        out.ok("a static route covers the load-balancer address")
+    else:
+        out.fail(
+            f"no route from the control fabric to {private}",
+            "The load balancer is on a different subnet, so each node needs an"
+            "\nexplicit route to reach it. Without one, node registration and"
+            "\nCNI bootstrap both fail.",
+        )
+
+
+def check_services(cfg, out: Out) -> None:
+    out.section("6. Load balancer")
+
+    lb = cfg.get("loadBalancer", {})
+    ports = {s.get("port") for s in lb.get("services", [])}
+    required = {6443: "Kubernetes API", 9345: "RKE2 supervisor", 80: "HTTP", 443: "HTTPS"}
+
+    missing = [f"{p} ({d})" for p, d in required.items() if p not in ports]
+    if missing:
+        out.fail("load balancer is missing a required service", ", ".join(missing))
+    else:
+        out.ok("all four required TCP services are declared")
+
+    if lb.get("healthCheck") == "tcp":
+        out.ok("health checks are TCP")
+    else:
+        out.fail(
+            f"health check is {lb.get('healthCheck')!r}, expected 'tcp'",
+            "The edge routes by hostname. An HTTP probe with no meaningful Host"
+            "\nheader can correctly return 404 from a healthy proxy, and the load"
+            "\nbalancer reads that as a dead backend.",
+        )
+
+
+def check_storage(cfg, out: Out) -> None:
+    out.section("7. Storage")
+
+    storage = cfg.get("platform", {}).get("storage", {})
+    sc = storage.get("storageClass", {})
+    replicas = sc.get("numberOfReplicas")
+    node_count = len(cfg.get("nodes", []))
+
+    if replicas is None:
+        out.fail("no replica count declared")
+    elif replicas > node_count:
+        out.fail(
+            f"{replicas} replicas requested but only {node_count} nodes exist",
+            "A replica that cannot be placed leaves the volume permanently"
+            "\ndegraded.",
+        )
+    else:
+        out.ok(f"{replicas} replicas across {node_count} nodes")
+
+    if sc.get("reclaimPolicy") == "Delete":
+        out.warn(
+            "reclaimPolicy is Delete",
+            "Deleting a claim will erase the data. Retain keeps it and makes"
+            "\nreclaiming capacity a deliberate act.",
+        )
+    else:
+        out.ok(f"reclaimPolicy is {sc.get('reclaimPolicy')}")
+
+    if storage.get("backupTarget") in (None, "", "null"):
+        out.warn(
+            "no backup target configured",
+            "Replication is not backup. Two replicas survive a node failing and"
+            "\nnothing else: a corrupt write is replicated faithfully to both."
+            "\nSee docs/runbooks/longhorn-restore.md.",
+        )
+    else:
+        out.ok("a backup target is configured")
+
+
+def check_tools(out: Out) -> None:
+    out.section("8. Tooling")
+    missing = [t for t in TOOLS if shutil.which(t) is None]
+    if missing:
+        out.warn(
+            "tools not on PATH: " + ", ".join(missing),
+            "Needed to apply a change, not to validate one.",
+        )
+    else:
+        out.ok("every deployment tool is on PATH")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="doctor", description="Validate an environment configuration."
+    )
+    parser.add_argument(
+        "--config",
+        default=os.environ.get("PLATFORM_CONFIG", "config/examples/lab.yaml"),
+        help="path to the platform configuration (or set PLATFORM_CONFIG)",
+    )
+    parser.add_argument("--quiet", action="store_true", help="only print findings")
+    args = parser.parse_args()
+
+    path = Path(args.config)
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+
+    out = Out(quiet=args.quiet)
+    print(f"{out.bld}doctor{out.rst}  -  {path}")
+
+    cfg = load_yaml(path)
+    if not isinstance(cfg, dict):
+        print(f"  {out.red}FAIL{out.rst}  configuration is not a mapping")
+        return 1
+
+    check_schema(cfg, out)
+    check_topology(cfg, out)
+    check_addressing(cfg, out)
+    check_mtu(cfg, out)
+    check_bootstrap_endpoint(cfg, out)
+    check_services(cfg, out)
+    check_storage(cfg, out)
+    check_tools(out)
+
+    print()
+    if out.failures:
+        print(
+            f"{out.bld}{out.red}FAIL{out.rst}  {len(out.failures)} finding(s) "
+            f"across {out.checks} checks."
+        )
+        return 1
+
+    suffix = f", {len(out.warnings)} warning(s)" if out.warnings else ""
+    print(f"{out.bld}{out.grn}PASS{out.rst}  {out.checks} checks{suffix}.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

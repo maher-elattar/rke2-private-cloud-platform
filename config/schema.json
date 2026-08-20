@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/rke2-private-cloud-platform/config/schema.json",
+  "title": "PlatformConfig",
+  "description": "The single machine-readable description of one platform instance. Hypervisor networks, virtual machine definitions, RKE2 server configuration and Helm values are all derived from this document rather than restating it.",
+
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "kubernetes", "failureDomains", "networks", "nodes", "loadBalancer", "platform"],
+  "additionalProperties": false,
+
+  "$defs": {
+    "ipv4": {
+      "type": "string",
+      "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$",
+      "description": "A dotted-quad IPv4 address."
+    },
+    "cidr": {
+      "type": "string",
+      "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])$",
+      "description": "An IPv4 network in CIDR notation."
+    },
+    "mtu": {
+      "type": "integer",
+      "minimum": 1280,
+      "maximum": 9000,
+      "description": "Maximum transmission unit. Must be identical at the fabric, the hypervisor bridge, the guest interface and the CNI. The requirement is consistency, not a particular number."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+      "minLength": 1,
+      "maxLength": 63,
+      "description": "A DNS label."
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "network": {
+      "type": "object",
+      "required": ["role", "subnet", "mtu", "interface", "defaultRoute"],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": ["egress", "control", "pod-fabric"],
+          "description": "egress carries no cluster traffic. control carries the API, supervisor, etcd and kubelet. pod-fabric carries pod-to-pod traffic and storage replication."
+        },
+        "subnet": { "$ref": "#/$defs/cidr" },
+        "gateway": {
+          "oneOf": [{ "$ref": "#/$defs/ipv4" }, { "type": "null" }],
+          "description": "Null is meaningful: the pod fabric is deliberately a node-to-node segment with no gateway."
+        },
+        "mtu": { "$ref": "#/$defs/mtu" },
+        "bridge": { "type": "string", "minLength": 1 },
+        "vlan": {
+          "oneOf": [
+            { "type": "integer", "minimum": 1, "maximum": 4094 },
+            { "type": "null" }
+          ],
+          "description": "Null for a hypervisor-local bridge that is not a tagged fabric."
+        },
+        "interface": { "type": "string", "pattern": "^[a-z0-9]+$" },
+        "defaultRoute": { "type": "boolean" },
+        "staticRoutes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["to", "via"],
+            "additionalProperties": false,
+            "properties": {
+              "to": { "$ref": "#/$defs/cidr" },
+              "via": { "$ref": "#/$defs/ipv4" }
+            }
+          }
+        }
+      }
+    }
+  },
+
+  "properties": {
+    "apiVersion": { "const": "platform.example.com/v0alpha1" },
+    "kind": { "const": "PlatformConfig" },
+
+    "metadata": {
+      "type": "object",
+      "required": ["clusterName", "domain", "environment"],
+      "additionalProperties": false,
+      "properties": {
+        "clusterName": { "$ref": "#/$defs/name" },
+        "domain": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+          "description": "Public DNS zone that tenant hostnames hang off."
+        },
+        "environment": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "kubernetes": {
+      "type": "object",
+      "required": ["distribution", "version", "podCIDR", "serviceCIDR", "clusterDNS", "clusterDomain", "cni", "disableKubeProxy"],
+      "additionalProperties": false,
+      "properties": {
+        "distribution": { "const": "rke2" },
+        "version": {
+          "type": "string",
+          "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+\\+rke2r[0-9]+$",
+          "description": "Pinned explicitly. An unpinned installer turns a rebuild into a version bump."
+        },
+        "podCIDR": { "$ref": "#/$defs/cidr" },
+        "serviceCIDR": { "$ref": "#/$defs/cidr" },
+        "clusterDNS": { "$ref": "#/$defs/ipv4" },
+        "clusterDomain": { "type": "string", "minLength": 1 },
+        "cni": {
+          "const": "none",
+          "description": "RKE2 is bootstrapped without a CNI; Cilium supplies it."
+        },
+        "disableKubeProxy": {
+          "const": true,
+          "description": "Cilium replaces kube-proxy with eBPF. Running both means two systems with overlapping responsibility for the same forwarding decisions."
+        },
+        "disableComponents": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "RKE2 bundled components to switch off. The bundled ingress controller must be disabled or it contends for host ports 80 and 443."
+        }
+      }
+    },
+
+    "failureDomains": {
+      "type": "array",
+      "minItems": 3,
+      "uniqueItems": true,
+      "description": "A domain is whatever unit of hardware fails together. Three is the minimum that tolerates losing one.",
+      "items": {
+        "type": "object",
+        "required": ["name", "host"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "#/$defs/name" },
+          "host": { "type": "string", "minLength": 1 },
+          "hypervisor": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+
+    "networks": {
+      "type": "object",
+      "required": ["egress", "control", "podFabric"],
+      "additionalProperties": false,
+      "properties": {
+        "egress": { "$ref": "#/$defs/network" },
+        "control": { "$ref": "#/$defs/network" },
+        "podFabric": { "$ref": "#/$defs/network" }
+      }
+    },
+
+    "nodes": {
+      "type": "array",
+      "minItems": 3,
+      "description": "One RKE2 server per failure domain.",
+      "items": {
+        "type": "object",
+        "required": ["name", "failureDomain", "role", "addresses", "nodeIP", "advertiseAddress"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "$ref": "#/$defs/name" },
+          "failureDomain": { "$ref": "#/$defs/name" },
+          "role": {
+            "const": "server",
+            "description": "Control plane, etcd member and workload host at once. There are no dedicated workers in this topology."
+          },
+          "addresses": {
+            "type": "object",
+            "required": ["egress", "control", "podFabric"],
+            "additionalProperties": false,
+            "properties": {
+              "egress": { "$ref": "#/$defs/ipv4" },
+              "control": { "$ref": "#/$defs/ipv4" },
+              "podFabric": { "$ref": "#/$defs/ipv4" }
+            }
+          },
+          "nodeIP": {
+            "$ref": "#/$defs/ipv4",
+            "description": "Becomes the Kubernetes InternalIP. Belongs on the pod fabric, because Cilium uses it as the next hop for remote pod CIDRs and storage uses it for replica traffic."
+          },
+          "advertiseAddress": {
+            "$ref": "#/$defs/ipv4",
+            "description": "What the API server tells clients to use. Belongs on the control fabric, where the load balancer is attached."
+          },
+          "storage": {
+            "type": "object",
+            "required": ["device", "filesystem", "mountPath", "mountBy"],
+            "additionalProperties": false,
+            "properties": {
+              "device": { "type": "string", "pattern": "^/dev/[a-z0-9/-]+$" },
+              "sizeGB": { "type": "integer", "minimum": 1 },
+              "filesystem": { "enum": ["ext4", "xfs"] },
+              "mountPath": { "type": "string", "pattern": "^/" },
+              "mountBy": {
+                "const": "uuid",
+                "description": "Kernel device names depend on discovery order and are not stable identifiers."
+              },
+              "mountOptions": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+
+    "loadBalancer": {
+      "type": "object",
+      "required": ["publicAddress", "privateAddress", "attachedTo", "healthCheck", "services"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "publicAddress": { "$ref": "#/$defs/ipv4" },
+        "privateAddress": { "$ref": "#/$defs/ipv4" },
+        "attachedTo": {
+          "const": "control",
+          "description": "Backends are the node control-fabric addresses, never the pod fabric."
+        },
+        "healthCheck": {
+          "const": "tcp",
+          "description": "TCP, not HTTP. The edge routes by hostname, so an HTTP probe carrying no meaningful Host header can legitimately return 404 from a healthy proxy, which the load balancer reads as a dead backend."
+        },
+        "services": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["name", "port", "targetPort", "protocol"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "port": { "$ref": "#/$defs/port" },
+              "targetPort": { "$ref": "#/$defs/port" },
+              "protocol": { "const": "tcp" }
+            }
+          }
+        }
+      }
+    },
+
+    "platform": {
+      "type": "object",
+      "required": ["cni", "ingress", "certificates", "storage"],
+      "additionalProperties": true,
+      "properties": {
+        "cni": {
+          "type": "object",
+          "required": ["name", "version", "routingMode", "kubeProxyReplacement", "mtu", "apiServerEndpoint"],
+          "additionalProperties": true,
+          "properties": {
+            "name": { "const": "cilium" },
+            "version": { "type": "string", "minLength": 1 },
+            "routingMode": {
+              "enum": ["native", "tunnel"],
+              "description": "native requires that every node shares a Layer 2 segment. The tradeoff is that the pod datapath then depends on that fabric with no tunnel to fall back on."
+            },
+            "autoDirectNodeRoutes": { "type": "boolean" },
+            "ipv4NativeRoutingCIDR": { "$ref": "#/$defs/cidr" },
+            "kubeProxyReplacement": { "type": "boolean" },
+            "mtu": { "$ref": "#/$defs/mtu" },
+            "masquerade": { "type": "boolean" },
+            "directRoutingInterface": { "type": "string" },
+            "ipam": { "type": "object", "additionalProperties": true },
+            "apiServerEndpoint": {
+              "type": "object",
+              "required": ["host", "port"],
+              "additionalProperties": false,
+              "description": "Must be an endpoint that exists independently of Kubernetes networking, because Service forwarding is what the CNI is about to provide.",
+              "properties": {
+                "host": { "$ref": "#/$defs/ipv4" },
+                "port": { "$ref": "#/$defs/port" }
+              }
+            },
+            "hubble": { "type": "object", "additionalProperties": true }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "required": ["name", "version", "deployment", "providers"],
+          "additionalProperties": true,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 },
+            "deployment": { "enum": ["daemonset", "deployment"] },
+            "hostNetwork": { "type": "boolean" },
+            "ports": { "type": "object", "additionalProperties": true },
+            "providers": {
+              "type": "object",
+              "required": ["gatewayAPI"],
+              "additionalProperties": true,
+              "properties": {
+                "gatewayAPI": { "const": true },
+                "ingress": {
+                  "const": false,
+                  "description": "One routing model only, so there is one place to audit what is published."
+                },
+                "controllerCRDs": { "const": false }
+              }
+            },
+            "gatewayAPI": { "type": "object", "additionalProperties": true },
+            "tolerateControlPlaneTaint": { "type": "boolean" }
+          }
+        },
+        "certificates": {
+          "type": "object",
+          "required": ["name", "version", "acme", "gatewayContract"],
+          "additionalProperties": true,
+          "properties": {
+            "name": { "const": "cert-manager" },
+            "version": { "type": "string", "minLength": 1 },
+            "enableGatewayAPI": { "const": true },
+            "acme": { "type": "object", "additionalProperties": true },
+            "gatewayContract": {
+              "type": "object",
+              "required": ["gatewayName", "httpListenerName"],
+              "additionalProperties": true,
+              "description": "A shared ClusterIssuer attaches its solver route to a Gateway in the requesting namespace, so it must know that Gateway's name and listener name in advance.",
+              "properties": {
+                "gatewayName": { "$ref": "#/$defs/name" },
+                "httpListenerName": { "$ref": "#/$defs/name" },
+                "httpsListenerName": { "$ref": "#/$defs/name" }
+              }
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "required": ["name", "version", "dataPath", "storageClass"],
+          "additionalProperties": true,
+          "properties": {
+            "name": { "const": "longhorn" },
+            "version": { "type": "string", "minLength": 1 },
+            "dataPath": { "type": "string", "pattern": "^/" },
+            "storageClass": {
+              "type": "object",
+              "required": ["name", "numberOfReplicas", "reclaimPolicy"],
+              "additionalProperties": true,
+              "properties": {
+                "name": { "$ref": "#/$defs/name" },
+                "isDefault": { "type": "boolean" },
+                "numberOfReplicas": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3,
+                  "description": "On a three-node cluster, losing two nodes has already cost etcd quorum, so a third copy buys durability in a state where the platform is not serving."
+                },
+                "dataLocality": { "enum": ["disabled", "best-effort", "strict-local"] },
+                "replicaAutoBalance": { "enum": ["disabled", "least-effort", "best-effort"] },
+                "reclaimPolicy": { "enum": ["Retain", "Delete"] },
+                "allowVolumeExpansion": { "type": "boolean" },
+                "fsType": { "enum": ["ext4", "xfs"] }
+              }
+            },
+            "nodeSelectorLabel": { "type": "string" },
+            "tolerateControlPlaneTaint": { "type": "boolean" },
+            "backupTarget": {
+              "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+              "description": "Null means no off-cluster backup exists. Replication is not backup: a corrupt write is replicated faithfully to every replica."
+            }
+          }
+        },
+        "privateAccess": {
+          "type": "object",
+          "required": ["name", "mode", "advertisedRoutes"],
+          "additionalProperties": true,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "mode": { "const": "router-pod" },
+            "namespace": { "$ref": "#/$defs/name" },
+            "peerHostname": { "type": "string", "minLength": 1 },
+            "managementURL": { "type": "string" },
+            "advertisedRoutes": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/cidr" }
+            },
+            "masquerade": {
+              "type": "boolean",
+              "description": "Required for the return path. Without it a backend pod receives a packet from a mesh address and has no route to reply."
+            },
+            "requiredCapabilities": { "type": "array", "items": { "type": "string" } },
+            "sysctls": { "type": "object", "additionalProperties": true }
+          }
+        }
+      }
+    },
+
+    "secrets": {
+      "type": "object",
+      "required": ["provider", "references"],
+      "additionalProperties": false,
+      "description": "Named references only. No secret material belongs in this repository.",
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
