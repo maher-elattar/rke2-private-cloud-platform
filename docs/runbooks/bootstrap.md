@@ -40,8 +40,7 @@ in the configuration, not in a manual adjustment after applying.
 ## Stage 1 — underlay
 
 ```bash
-terraform -chdir=terraform/environments/example init
-terraform -chdir=terraform/environments/example apply
+make underlay
 ```
 
 Creates the two tagged fabrics at MTU 1400, the load balancer with its four
@@ -57,14 +56,8 @@ no meaningful `Host` header with a perfectly correct `404`.
 ## Stage 2 — hosts
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-proxmox.yml
-
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-nodes.yml
-
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-longhorn-disks.yml -e confirm_destructive=true
+make hosts           # hypervisor bridges, then guest preparation
+make storage-disks   # formats a device, so it asks explicitly
 ```
 
 The hypervisor playbook runs one host at a time, taking a configuration backup
@@ -94,8 +87,7 @@ application bug.
 ## Stage 3 — cluster
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/bootstrap-rke2.yml
+make cluster
 ```
 
 Initialises the first server, then joins the other two through the load
@@ -130,13 +122,7 @@ symptom looks like a CNI fault and the investigation starts in the wrong layer.
 ## Stage 4 — networking
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl \
-  -l name=gateway-api-crds apply
-
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl \
-  -l name=cilium apply
-
-kubectl -n kube-system rollout status ds/cilium --timeout=10m
+make cni
 ```
 
 Then confirm the datapath is the one that was designed, rather than merely
@@ -159,11 +145,9 @@ both different from what is documented.
 ## Stage 5 — platform
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl apply
-
-kubectl apply -k kubernetes/platform/gateway-api
-kubectl apply -k kubernetes/platform/cert-issuers
-kubectl apply -k kubernetes/platform/storage
+make edge      # the public application edge
+make tls       # certificate automation and the ACME issuers
+make storage   # replicated block storage and the default class
 ```
 
 Brings up the edge, certificate automation and storage, then the routing

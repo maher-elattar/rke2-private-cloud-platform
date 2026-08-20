@@ -102,10 +102,12 @@ One component per window, in the dependency order the components already have.
 
 ```bash
 # See exactly what would change, before changing it
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=<release> diff
+helmfile -e "$PLATFORM_ENV" -f helmfile/helmfile.yaml.gotmpl \
+  --selector name=<release> diff
 
 # Apply only that release
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=<release> apply
+helmfile -e "$PLATFORM_ENV" -f helmfile/helmfile.yaml.gotmpl \
+  --selector name=<release> apply
 ```
 
 Then read the setting back from the cluster rather than from the values file.
@@ -138,8 +140,10 @@ A platform component rolls back as a Helm release, which is why the pinned
 previous version matters:
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=<release> diff
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=<release> apply
+helmfile -e "$PLATFORM_ENV" -f helmfile/helmfile.yaml.gotmpl \
+  --selector name=<release> diff
+helmfile -e "$PLATFORM_ENV" -f helmfile/helmfile.yaml.gotmpl \
+  --selector name=<release> apply
 ```
 
 with the version pinned back to its previous value in source. Rolling back by

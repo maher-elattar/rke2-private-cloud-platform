@@ -122,12 +122,12 @@ recreates the exact condition the topology exists to prevent, and converts a
 fault-tolerant cluster into a more expensive single point of failure.
 
 ```bash
-terraform -chdir=terraform/environments/example apply
+make underlay
 
-ansible-playbook -i ansible/inventories/example \
+ansible-playbook -i "ansible/inventories/$PLATFORM_ENV" \
   ansible/playbooks/prepare-nodes.yml --limit <new-node>
 
-ansible-playbook -i ansible/inventories/example \
+ansible-playbook -i "ansible/inventories/$PLATFORM_ENV" \
   ansible/playbooks/prepare-longhorn-disks.yml --limit <new-node> \
   -e confirm_destructive=true
 ```
@@ -144,7 +144,7 @@ will schedule workloads that then fail in ways that look like application bugs.
 ### 4. Join it
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
+ansible-playbook -i "ansible/inventories/$PLATFORM_ENV" \
   ansible/playbooks/bootstrap-rke2.yml --limit <new-node>
 
 kubectl wait node/<new-node> --for=condition=Ready --timeout=600s

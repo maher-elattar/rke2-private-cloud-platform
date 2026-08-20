@@ -12,7 +12,7 @@ dependency order, and a diff that can be read before it is applied.
 ```text
 helmfile.yaml.gotmpl      releases, versions, and the order they converge in
 environments/
-  example.yaml            values bound to one environment
+  <env>.yaml              values bound to one environment
 values/
   cilium.yaml.gotmpl
   traefik.yaml.gotmpl

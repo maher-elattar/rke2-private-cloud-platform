@@ -53,12 +53,17 @@ silently.
 | Source | Shows |
 | --- | --- |
 | [architecture-overview](mermaid/architecture-overview.mmd) | Internet, external load balancer, control fabric, three independent failure domains with one RKE2 server each, joined by a separate pod fabric |
-| [deployment-sequence](mermaid/deployment-sequence.mmd) | The eight build stages in order, with the two gates that cannot be verified after the fact |
-| [network-routing](mermaid/network-routing.mmd) | Two datapaths side by side — cross-node pod traffic over native routing, and ClusterIP resolution through the eBPF service map — each annotated with what is deliberately *not* on the path |
-| [gateway-request-path](mermaid/gateway-request-path.mmd) | The packet path from client to backend pod, with the three Gateway API resources feeding into it and the owner of each |
-| [tls-issuance](mermaid/tls-issuance.mmd) | The ACME HTTP-01 loop through Gateway API, and the circular bootstrap dependency a temporary certificate breaks |
-| [storage-failure-domains](mermaid/storage-failure-domains.mmd) | A claim resolving to a volume with two replicas on two dedicated disks in two failure domains, and the third node as rebuild capacity |
+| [network-routing](mermaid/network-routing.mmd) | The two datapaths — a pod on one node reaching a pod on another over ordinary Linux routes, and Service forwarding through the eBPF service map instead of kube-proxy |
 | [private-access](mermaid/private-access.mmd) | The private administrative path through the mesh router into the cluster CIDRs, set against the public path it deliberately does not use |
+
+The set is deliberately small. A diagram earns its place by showing something
+the prose cannot say as clearly — a topology, a fan-in, or a path. A sequence
+of steps, a resource's fields, or a list of owners all read better as a table,
+and several diagrams were removed for exactly that reason.
+
+The wording inside `network-routing` is taken from the article the
+architecture was written up in, rather than reinvented, so the diagram and the
+prose describe the datapath the same way.
 
 ## Content rules
 

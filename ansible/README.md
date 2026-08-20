@@ -13,7 +13,7 @@ afraid of.
 
 ```text
 inventories/
-  example/            hosts and group variables generated from the environment config
+  <env>/              hosts and group variables, from the environment config
 playbooks/
   prepare-proxmox.yml       bridges, VLAN sub-interfaces, NAT, forwarding
   prepare-nodes.yml         packages, kernel modules, sysctls, swap, iSCSI

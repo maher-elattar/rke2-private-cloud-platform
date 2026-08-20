@@ -12,38 +12,6 @@ All addresses are synthetic; see [`config/examples/lab.yaml`](../config/examples
 
 A client on the internet requests `https://app.example.com/`.
 
-<!-- diagram:gateway-request-path -->
-
-```mermaid
-flowchart LR
-  c1["Client<br/>SNI app.example.com"]
-  c2["External L4 load balancer<br/>:443 to node :443"]
-  c3["Traefik · hostNetwork<br/>binds the node's<br/>own :80 and :443"]
-  c4["ClusterIP Service<br/>resolved through<br/>EndpointSlices"]
-  c5["Backend pod<br/>on any node, reached by<br/>Cilium native routing"]
-
-  c1 --> c2 --> c3 --> c4 --> c5
-
-  g1["GatewayClass traefik<br/>cluster operator<br/>which controller<br/>implements Gateways"]
-  g2["Gateway platform-gateway<br/>platform operator<br/>listeners · hostname · TLS<br/>allowedRoutes from Same"]
-  g3["HTTPRoute<br/>application tenant<br/>paths · headers<br/>backendRefs"]
-
-  g1 -.->|"implemented by"| c3
-  g2 -.->|"listener and TLS"| c3
-  g3 -.->|"selects the backend"| c4
-
-  classDef extStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
-  classDef workStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef apiStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
-  classDef tenantStyle fill:#f1ecfa,stroke:#5f4a9b,stroke-width:2px,color:#1d1533
-  class c1,c2 extStyle
-  class c3,c4,c5 workStyle
-  class g1,g2 apiStyle
-  class g3 tenantStyle
-```
-
-<!-- /diagram:gateway-request-path -->
-
 ```text
 Client
   ↓  DNS: app.example.com → 203.0.113.10
@@ -165,41 +133,38 @@ Pod A on `rke2-cp-01` (`10.42.0.25`) sends to Pod B on `rke2-cp-02`
 
 ```mermaid
 flowchart TB
-  subgraph crossNode["Cross-node pod to pod · native routing"]
+  subgraph podPath["Pod on node one to pod on node two"]
     direction TB
-    a1["Pod A on rke2-cp-01<br/>10.42.0.25"]
-    a2["Cilium eBPF datapath<br/>policy and identity<br/>no encapsulation"]
-    a3["Linux routing table<br/>10.42.4.0/22 via 10.10.2.12 dev eth2<br/>installed by autoDirectNodeRoutes"]
-    a4["eth2 · pod fabric · MTU 1400<br/>the original IP packet, unchanged"]
-    a5["Cilium eBPF on rke2-cp-02<br/>destination is a local endpoint"]
-    a6["Pod B on rke2-cp-02<br/>10.42.4.30"]
-    a1 --> a2 --> a3 --> a4 --> a5 --> a6
-    na["Absent by design<br/>no VXLAN or Geneve header<br/>no tunnel endpoint state<br/>no encapsulation MTU tax"]
+    a1["Pod on rke2-cp-01<br/>10.42.0.25"]
+    a2["Each node acts as a router<br/>for the pod range assigned to it"]
+    a3["Cilium installs ordinary Linux routes<br/>10.42.0.0/22 directly connected<br/>10.42.4.0/22 via 10.10.2.12<br/>10.42.8.0/22 via 10.10.2.13"]
+    a4["Crosses the underlay<br/>as a normal IP packet<br/>no VXLAN outer packet<br/>no VTEP state to maintain"]
+    a5["Pod on rke2-cp-02<br/>10.42.4.30"]
+    a1 --> a2 --> a3 --> a4 --> a5
   end
 
-  subgraph clusterIP["ClusterIP to backend · eBPF service forwarding"]
+  subgraph svcPath["Service forwarding without kube-proxy"]
     direction TB
-    b1["Client pod<br/>connect() to 10.43.5.20:80"]
-    b2["eBPF socket hook<br/>intercepts before the<br/>packet is built"]
-    b3["eBPF service map · O(1) lookup<br/>key 10.43.5.20 TCP 80<br/>value 10.42.0.50 · 10.42.4.30"]
-    b4["Backend selected<br/>destination rewritten in place"]
-    b5["Local delivery, or the<br/>path on the left if remote"]
-    b6["Backend pod<br/>10.42.4.30:8080"]
-    b1 --> b2 --> b3 --> b4 --> b5 --> b6
-    nb["Absent by design<br/>no KUBE-SERVICES, KUBE-SVC<br/>or KUBE-SEP chains<br/>no linear traversal per connection"]
+    b1["Service<br/>10.43.5.20:80"]
+    b2["eBPF service map<br/>forwarding state lives in<br/>kernel eBPF maps,<br/>not iptables rules"]
+    b3["10.42.0.50:8080<br/>10.42.4.30:8080<br/>10.42.8.10:8080"]
+    b1 --> b2 --> b3
   end
+
+  proof["On eth2 you see<br/>real pod IPs crossing<br/>the pod fabric"]
+  a4 -.-> proof
 
   classDef podStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
   classDef kernStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
   classDef wireStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef negStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
-  class a1,a6,b1,b6 podStyle
-  class a2,a5,b2,b3,b4 kernStyle
-  class a3,a4,b5 wireStyle
-  class na,nb negStyle
+  classDef proofStyle fill:#fdf6e3,stroke:#a8801f,stroke-width:2px,color:#3d2f08
+  class a1,a5,b1,b3 podStyle
+  class a2,b2 kernStyle
+  class a3,a4 wireStyle
+  class proof proofStyle
 
-  style crossNode fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-  style clusterIP fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style podPath fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style svcPath fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
 ```
 
 <!-- /diagram:network-routing -->

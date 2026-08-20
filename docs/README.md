@@ -58,7 +58,7 @@ where it rests on reasoning about the design, it says that instead.
 ### Reference
 
 - **[assets/diagrams/](assets/diagrams/)** — figures from the published
-  articles, plus seven Mermaid diagrams embedded directly in the documents
+  articles, plus three Mermaid diagrams embedded directly in the documents
   that use them.
 - **[runbooks/](runbooks/README.md)** — six operational procedures, each
   stating whether it has been exercised on a real cluster.

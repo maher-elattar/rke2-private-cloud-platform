@@ -261,47 +261,23 @@ The platform is built as an ordered sequence rather than a set of manifests
 applied at once, because the dependencies are real: two of the steps below
 cannot be verified after the fact.
 
-<!-- diagram:deployment-sequence -->
-
-```mermaid
-flowchart LR
-  s0["0 · doctor"]
-  s1["1 · underlay"]
-  s2["2 · hosts"]
-  s3["3 · cluster"]
-  s4["4 · networking"]
-  s5["5 · platform"]
-  s6["6 · access"]
-  s7["7 · verify"]
-
-  s0 --> s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7
-
-  g1["Gate<br/>the MTU path holds<br/>end to end"]
-  g2["Gate<br/>the API endpoint answers<br/>before the CNI installs"]
-
-  s2 -.-> g1
-  s3 -.-> g2
-
-  classDef readStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
-  classDef mutStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
-  classDef gateStyle fill:#fdf6e3,stroke:#a8801f,stroke-width:2px,color:#3d2f08
-  class s0,s7 readStyle
-  class s1,s2,s3,s4,s5,s6 mutStyle
-  class g1,g2 gateStyle
-```
-
-<!-- /diagram:deployment-sequence -->
-
-| Stage | Owns | Tool | Cluster impact |
+| Stage | Command | Owns | Cluster impact |
 | --- | --- | --- | --- |
-| 0. doctor | Configuration and tool validation | `scripts/doctor` | None — reads one file |
-| 1. underlay | Fabrics, load balancer, virtual machines | Terraform | Creates infrastructure |
-| 2. hosts | Bridges, packages, sysctls, storage disks | Ansible | Configures machines |
-| 3. cluster | Three RKE2 servers, embedded etcd | Ansible | Creates the cluster |
-| 4. networking | Cilium native routing, eBPF services | Helmfile | Cluster becomes usable |
-| 5. platform | Gateway API, Traefik, cert-manager, Longhorn | Helmfile, kubectl | Platform starts serving |
-| 6. access | Private mesh router, tenant boundaries | kubectl | Administrative path opens |
-| 7. verify | Assert every documented property | `tests/` | None — reads and test requests |
+| 0 | `make doctor` | Configuration and tool validation | None — reads one file |
+| 1 | `make underlay` | Fabrics, load balancer, virtual machines | Creates infrastructure |
+| 2 | `make hosts` | Bridges, packages, sysctls | Configures machines |
+| 2 | `make storage-disks` | Formats and mounts the dedicated disks | Destructive, asks explicitly |
+| 3 | `make cluster` | Three RKE2 servers, embedded etcd | Creates the cluster |
+| 4 | `make cni` | Gateway API definitions, Cilium native routing | Cluster becomes usable |
+| 5 | `make edge` | The public application edge | Platform starts serving |
+| 5 | `make tls` | Certificate automation and the ACME issuers | Hostnames get certificates |
+| 5 | `make storage` | Replicated block storage, the default class | Volumes can be claimed |
+| 6 | `make access` | Private mesh router, tenant boundaries | Administrative path opens |
+| 7 | `make verify` | Asserts every documented property | None — reads and test requests |
+
+`make bootstrap` runs stages 1 to 3 in order and `make platform` runs stages 4
+and 5, for when you are building rather than working through it a step at a
+time.
 
 ### 4.2 The two gates
 
@@ -320,26 +296,41 @@ forwarding is exactly what Cilium is about to provide. It is pointed at the
 load balancer's private address instead. Install the CNI against an endpoint
 nobody verified and every later symptom looks like a CNI fault.
 
-### 4.3 Command surface
+### 4.3 Selecting an environment
+
+Every stage reads one file, and which file is the only thing that distinguishes
+one environment from another:
 
 ```bash
-make doctor       # validate configuration and tool versions
-make plan         # show what would change, changing nothing
-make bootstrap    # stages 1-3: underlay, hosts, cluster
-make platform     # stages 4-5: CNI, edge, certificates, storage
-make access       # stage 6: private path and tenant boundaries
-make verify       # stage 7: assert every documented property
-make evidence     # capture a sanitized record of a run
+export PLATFORM_ENV=production
+export PLATFORM_CONFIG=config/environments/production.yaml
+
+make doctor
 ```
 
-Every stage reads one file:
+Files under `config/environments/` are untracked by design — the `config/`
+allowlist in [`.gitignore`](.gitignore) admits only this repository's schema
+and its worked example, so a real environment file dropped into the directory
+stays out of version control by default rather than by discipline.
+
+Start a new environment from the shipped example:
 
 ```bash
-export PLATFORM_CONFIG=config/examples/lab.yaml
+mkdir -p config/environments
+cp config/examples/lab.yaml config/environments/production.yaml
 ```
 
-`make plan` exists so that a change can be read before it is made. If the plan
-does not describe what you intended, the correction belongs in the
+Nothing else changes between environments. The Terraform workspace, the Ansible
+inventory and the Helmfile environment are all selected by `PLATFORM_ENV`, so
+the same commands build a lab and a production topology.
+
+Before changing anything, read what the change would be:
+
+```bash
+make plan
+```
+
+If the plan does not describe what you intended, the correction belongs in the
 configuration rather than in a manual adjustment afterwards.
 
 ### 4.4 Environment configuration
@@ -469,7 +460,6 @@ is whether something is accepting connections on that port.
 **Step 1 — validate the configuration.** Nothing is created yet.
 
 ```bash
-export PLATFORM_CONFIG=config/examples/lab.yaml
 make doctor
 make plan
 ```
@@ -477,26 +467,19 @@ make plan
 **Step 2 — create the fabrics, load balancer and machines.**
 
 ```bash
-terraform -chdir=terraform/environments/example init
-terraform -chdir=terraform/environments/example apply
+make underlay
 ```
 
-**Step 3 — configure the hypervisor bridges.** One host at a time, taking a
-configuration backup and re-testing connectivity before moving on.
-Reconfiguring three hypervisors in parallel can remove the path you are
-managing them over.
+**Step 3 — configure the hosts.** The hypervisor bridges are applied one host
+at a time, taking a configuration backup and re-testing connectivity before
+moving on. Reconfiguring three hypervisors in parallel can remove the path you
+are managing them over.
+
+Then the guests: packages, kernel modules, sysctls, swap state and iSCSI
+support.
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-proxmox.yml
-```
-
-**Step 4 — prepare the guests.** Packages, kernel modules, sysctls, swap
-state and iSCSI support.
-
-```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-nodes.yml
+make hosts
 ```
 
 Two of these are preconditions rather than tuning. IP forwarding, without
@@ -572,8 +555,7 @@ would make cluster-admin credentials readable by every local user on a node.
 **Step 1 — bootstrap the first server, then join the other two.**
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/bootstrap-rke2.yml
+make cluster
 ```
 
 The second and third servers register through the load balancer's supervisor
@@ -663,63 +645,53 @@ Beyond performance: one networking system instead of two with overlapping
 responsibilities, and the system that forwards traffic is also the one that
 reports on it.
 
-### 7.3 The bootstrap dependency this creates
-
-![The circular dependency between the CNI and Service forwarding](docs/assets/diagrams/article/06-cilium-bootstrap-kube-proxy.png)
-
-Cilium needs the Kubernetes API before it starts, but the normal in-cluster
-route to the API is the `kubernetes` Service — and Service forwarding is
-precisely what Cilium is about to provide. The dependency is circular.
-
-It is broken by pointing Cilium at an endpoint that exists independently of
-Kubernetes networking: the load balancer's private address.
+Cilium is pointed at the load balancer's private address rather than at the
+`kubernetes` Service, because Service forwarding is what Cilium is about to
+provide:
 
 ```yaml
 k8sServiceHost: "10.10.0.10"
 k8sServicePort: "6443"
 ```
 
-### 7.4 The two datapaths
+### 7.3 The two datapaths
 
 <!-- diagram:network-routing -->
 
 ```mermaid
 flowchart TB
-  subgraph crossNode["Cross-node pod to pod · native routing"]
+  subgraph podPath["Pod on node one to pod on node two"]
     direction TB
-    a1["Pod A on rke2-cp-01<br/>10.42.0.25"]
-    a2["Cilium eBPF datapath<br/>policy and identity<br/>no encapsulation"]
-    a3["Linux routing table<br/>10.42.4.0/22 via 10.10.2.12 dev eth2<br/>installed by autoDirectNodeRoutes"]
-    a4["eth2 · pod fabric · MTU 1400<br/>the original IP packet, unchanged"]
-    a5["Cilium eBPF on rke2-cp-02<br/>destination is a local endpoint"]
-    a6["Pod B on rke2-cp-02<br/>10.42.4.30"]
-    a1 --> a2 --> a3 --> a4 --> a5 --> a6
-    na["Absent by design<br/>no VXLAN or Geneve header<br/>no tunnel endpoint state<br/>no encapsulation MTU tax"]
+    a1["Pod on rke2-cp-01<br/>10.42.0.25"]
+    a2["Each node acts as a router<br/>for the pod range assigned to it"]
+    a3["Cilium installs ordinary Linux routes<br/>10.42.0.0/22 directly connected<br/>10.42.4.0/22 via 10.10.2.12<br/>10.42.8.0/22 via 10.10.2.13"]
+    a4["Crosses the underlay<br/>as a normal IP packet<br/>no VXLAN outer packet<br/>no VTEP state to maintain"]
+    a5["Pod on rke2-cp-02<br/>10.42.4.30"]
+    a1 --> a2 --> a3 --> a4 --> a5
   end
 
-  subgraph clusterIP["ClusterIP to backend · eBPF service forwarding"]
+  subgraph svcPath["Service forwarding without kube-proxy"]
     direction TB
-    b1["Client pod<br/>connect() to 10.43.5.20:80"]
-    b2["eBPF socket hook<br/>intercepts before the<br/>packet is built"]
-    b3["eBPF service map · O(1) lookup<br/>key 10.43.5.20 TCP 80<br/>value 10.42.0.50 · 10.42.4.30"]
-    b4["Backend selected<br/>destination rewritten in place"]
-    b5["Local delivery, or the<br/>path on the left if remote"]
-    b6["Backend pod<br/>10.42.4.30:8080"]
-    b1 --> b2 --> b3 --> b4 --> b5 --> b6
-    nb["Absent by design<br/>no KUBE-SERVICES, KUBE-SVC<br/>or KUBE-SEP chains<br/>no linear traversal per connection"]
+    b1["Service<br/>10.43.5.20:80"]
+    b2["eBPF service map<br/>forwarding state lives in<br/>kernel eBPF maps,<br/>not iptables rules"]
+    b3["10.42.0.50:8080<br/>10.42.4.30:8080<br/>10.42.8.10:8080"]
+    b1 --> b2 --> b3
   end
+
+  proof["On eth2 you see<br/>real pod IPs crossing<br/>the pod fabric"]
+  a4 -.-> proof
 
   classDef podStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
   classDef kernStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
   classDef wireStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef negStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
-  class a1,a6,b1,b6 podStyle
-  class a2,a5,b2,b3,b4 kernStyle
-  class a3,a4,b5 wireStyle
-  class na,nb negStyle
+  classDef proofStyle fill:#fdf6e3,stroke:#a8801f,stroke-width:2px,color:#3d2f08
+  class a1,a5,b1,b3 podStyle
+  class a2,b2 kernStyle
+  class a3,a4 wireStyle
+  class proof proofStyle
 
-  style crossNode fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-  style clusterIP fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style podPath fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style svcPath fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
 ```
 
 <!-- /diagram:network-routing -->
@@ -739,23 +711,20 @@ Two layers with distinct responsibilities:
 
 > Traefik gets a request into Kubernetes. Cilium moves it inside Kubernetes.
 
-### 7.5 Deploying the CNI
+### 7.4 Deploying the CNI
 
 **Step 1 — install the Gateway API definitions first.** Both Traefik and
 cert-manager watch these kinds, and a controller that starts before its
 definitions exist logs errors and needs restarting.
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl \
-  -l name=gateway-api-crds apply
+make cni          # Gateway API definitions first, then Cilium
 ```
 
 **Step 2 — install the CNI.**
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=cilium apply
-
-kubectl -n kube-system rollout status ds/cilium --timeout=10m
+make cni
 ```
 
 **Step 3 — prove the datapath is the one that was designed**, not merely one
@@ -806,38 +775,6 @@ concerns.
 Gateway API splits the same functionality across three resources with three
 owners:
 
-<!-- diagram:gateway-request-path -->
-
-```mermaid
-flowchart LR
-  c1["Client<br/>SNI app.example.com"]
-  c2["External L4 load balancer<br/>:443 to node :443"]
-  c3["Traefik · hostNetwork<br/>binds the node's<br/>own :80 and :443"]
-  c4["ClusterIP Service<br/>resolved through<br/>EndpointSlices"]
-  c5["Backend pod<br/>on any node, reached by<br/>Cilium native routing"]
-
-  c1 --> c2 --> c3 --> c4 --> c5
-
-  g1["GatewayClass traefik<br/>cluster operator<br/>which controller<br/>implements Gateways"]
-  g2["Gateway platform-gateway<br/>platform operator<br/>listeners · hostname · TLS<br/>allowedRoutes from Same"]
-  g3["HTTPRoute<br/>application tenant<br/>paths · headers<br/>backendRefs"]
-
-  g1 -.->|"implemented by"| c3
-  g2 -.->|"listener and TLS"| c3
-  g3 -.->|"selects the backend"| c4
-
-  classDef extStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
-  classDef workStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef apiStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
-  classDef tenantStyle fill:#f1ecfa,stroke:#5f4a9b,stroke-width:2px,color:#1d1533
-  class c1,c2 extStyle
-  class c3,c4,c5 workStyle
-  class g1,g2 apiStyle
-  class g3 tenantStyle
-```
-
-<!-- /diagram:gateway-request-path -->
-
 A tenant can change where their own traffic goes without being able to
 redefine the public listener or the TLS configuration.
 
@@ -882,9 +819,7 @@ reports healthy, and binds nothing.
 **Step 1 — install the edge controller.**
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=traefik apply
-
-kubectl -n traefik-system rollout status ds/traefik --timeout=5m
+make edge
 ```
 
 The values that matter, all templated from the environment configuration:
@@ -950,63 +885,20 @@ health checks.
 cert-manager issues and renews every certificate through an ACME HTTP-01
 solver that uses Gateway API.
 
-<!-- diagram:tls-issuance -->
+### 9.2 The naming contract
 
-```mermaid
-flowchart TB
-  subgraph issuance["ACME HTTP-01 issuance through Gateway API"]
-    direction TB
-    t1["Certificate created<br/>with the temporary<br/>certificate annotation"]
-    t2["cert-manager<br/>enableGatewayAPI: true"]
-    t3["ACME Order<br/>and Challenge"]
-    t4["Temporary solver HTTPRoute<br/>attaches to the http listener<br/>serves the challenge path"]
-    t5["Certificate authority<br/>validates over plain HTTP :80<br/>through the same public edge"]
-    t6["TLS Secret written<br/>referenced by the https listener"]
-    t7["Solver route removed<br/>renewal repeats the same loop"]
-    t1 --> t2 --> t3 --> t4 -->|"token served"| t5 -->|"certificate issued"| t6 --> t7
-    t6 -.->|"placeholder replaced"| t1
-  end
-
-  subgraph bootstrap["The bootstrap dependency it breaks"]
-    direction TB
-    b1["The https listener<br/>cannot initialise without<br/>the TLS Secret"]
-    b2["The Secret does not exist<br/>until validation succeeds"]
-    b3["Validation needs a route on<br/>a Gateway that has not<br/>initialised yet"]
-    b1 --> b2 --> b3 --> b1
-    b4["A temporary self-signed certificate<br/>brings the listener up first,<br/>so the solver route can attach"]
-  end
-
-  classDef extStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
-  classDef apiStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
-  classDef workStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef cycleStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
-  classDef noteStyle fill:#fdf6e3,stroke:#a8801f,stroke-width:2px,color:#3d2f08
-  class t5 extStyle
-  class t1,t3,t4 apiStyle
-  class t2,t6,t7 workStyle
-  class b1,b2,b3 cycleStyle
-  class b4 noteStyle
-
-  style issuance fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-  style bootstrap fill:#fffdf7,stroke:#e0cfa0,stroke-width:1px,color:#3d2f08
-```
-
-<!-- /diagram:tls-issuance -->
-
-### 9.2 Two details that make it work
-
-**The naming contract.** A shared `ClusterIssuer` attaches its solver route to
-a `Gateway` in the requesting namespace, so it must know that Gateway's name
-and listener name in advance. Every tenant Gateway is therefore named
-`platform-gateway` with a listener named `http`.
+A shared `ClusterIssuer` attaches its solver route to a `Gateway` in the
+requesting namespace, so it must know that Gateway's name and listener name in
+advance. Every tenant Gateway is therefore named `platform-gateway` with a
+listener named `http`.
 
 This is a contract rather than a preference. Break it in one namespace and
 certificate issuance fails for that tenant alone, which is an unpleasant thing
 to debug from the outside.
 
-**The bootstrap loop.** The HTTPS listener cannot initialise without the TLS
-Secret; the Secret does not exist until validation succeeds; validation needs
-a route attached to a Gateway that has not initialised. Broken with:
+Certificates also carry a temporary-certificate annotation, so that the HTTPS
+listener comes up before a real certificate exists and the solver route has
+something to attach to:
 
 ```yaml
 metadata:
@@ -1014,19 +906,12 @@ metadata:
     cert-manager.io/issue-temporary-certificate: "true"
 ```
 
-which creates a placeholder immediately so the listener comes up, the
-challenge route attaches, and the real certificate replaces the placeholder.
-
 ### 9.3 Deploying certificate automation
 
 **Step 1 — install cert-manager with Gateway API support enabled.**
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=cert-manager apply
-
-kubectl -n cert-manager rollout status deploy/cert-manager --timeout=5m
-kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=5m
-kubectl -n cert-manager rollout status deploy/cert-manager-cainjector --timeout=5m
+make tls
 ```
 
 **Step 2 — create both issuers.** Staging first, always.
@@ -1163,51 +1048,6 @@ state where the system is already down.
 
 ### 10.3 The storage class
 
-<!-- diagram:storage-failure-domains -->
-
-```mermaid
-flowchart TB
-  pvc["PersistentVolumeClaim<br/>storageClassName platform-block<br/>accessModes ReadWriteOnce"]
-  sc["StorageClass platform-block · default<br/>provisioner driver.longhorn.io<br/>numberOfReplicas 2<br/>reclaimPolicy Retain"]
-  vol["Longhorn volume<br/>two replicas, each on a<br/>different failure domain"]
-
-  subgraph fdA["Failure domain A · host-01"]
-    da["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
-    ra["Replica 1"]
-    da --> ra
-  end
-
-  subgraph fdB["Failure domain B · host-02"]
-    db["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
-    rb["Replica 2"]
-    db --> rb
-  end
-
-  subgraph fdC["Failure domain C · host-03"]
-    dc["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
-    rc["Spare capacity<br/>rebuild target if a<br/>replica is lost"]
-    dc --> rc
-  end
-
-  pvc --> sc --> vol
-  vol -->|"replica 1"| ra
-  vol -->|"replica 2"| rb
-  vol -.->|"eligible, unused"| rc
-
-  classDef volStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
-  classDef diskStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
-  classDef repStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
-  class pvc,sc,vol volStyle
-  class da,db,dc,rc diskStyle
-  class ra,rb repStyle
-
-  style fdA fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-  style fdB fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-  style fdC fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
-```
-
-<!-- /diagram:storage-failure-domains -->
-
 Being the default is the point: a workload asks for `storage: 10Gi` and does
 not need to know what implements it. The same contract a managed cloud
 Kubernetes offers, on owned hardware.
@@ -1237,8 +1077,7 @@ something already done.
 requires explicit confirmation and refuses anything outside its allowlist.
 
 ```bash
-ansible-playbook -i ansible/inventories/example \
-  ansible/playbooks/prepare-longhorn-disks.yml -e confirm_destructive=true
+make storage-disks
 ```
 
 ```bash
@@ -1259,7 +1098,7 @@ done
 **Step 3 — install Longhorn.**
 
 ```bash
-helmfile -e example -f helmfile/helmfile.yaml.gotmpl -l name=longhorn apply
+make storage
 
 kubectl -n longhorn-system get pods -o wide
 ```
@@ -1743,13 +1582,14 @@ is a plan rather than a capability.
 ├── README.md                    this document
 ├── config/
 │   ├── schema.json              the configuration contract, machine-checkable
-│   └── examples/lab.yaml        a complete worked environment
+│   ├── examples/lab.yaml        a complete worked environment
+│   └── environments/            real environments, untracked by design
 ├── terraform/                   underlay: fabrics, load balancer, machines
 │   ├── modules/underlay-network/
 │   ├── modules/proxmox-rke2-vm/
-│   └── environments/example/
+│   └── environments/<env>/
 ├── ansible/                     hypervisor networking, hosts, RKE2
-│   ├── inventories/example/
+│   ├── inventories/<env>/
 │   ├── playbooks/
 │   └── roles/
 ├── helmfile/                    pinned platform components, in order

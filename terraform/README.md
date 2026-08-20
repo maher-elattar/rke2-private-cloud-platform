@@ -17,7 +17,7 @@ modules/
   underlay-network/   private L2 fabrics, subnets, L4 load balancer, health checks
   proxmox-rke2-vm/    one VM: three NICs, MTU, OS disk, dedicated storage disk
 environments/
-  example/            a complete worked environment built from both modules
+  <env>/              one directory per environment, selected by PLATFORM_ENV
 ```
 
 ## What the modules must produce
