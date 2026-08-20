@@ -1,0 +1,166 @@
+name: validate
+
+# Validates the environment configuration and the declarative sources.
+#
+# Every job here is offline. Nothing contacts a hypervisor, a provider API or
+# a cluster, and no job holds a credential — which is what makes it safe to
+# run against a pull request from a fork.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  config:
+    name: environment configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install validation dependencies
+        run: python -m pip install --quiet pyyaml jsonschema
+
+      - name: Schema and invariants
+        run: |
+          # doctor checks the things a schema cannot express: node identity on
+          # the right fabric, one node per failure domain, an MTU that agrees
+          # with itself, and a CNI bootstrap endpoint that is not a Service.
+          python3 scripts/doctor --config config/examples/lab.yaml
+
+  yaml:
+    name: yaml
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yamllint
+        run: pipx install yamllint
+
+      - name: Lint YAML
+        run: |
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 100}}}" \
+            config/ .github/ $(ls -d helmfile kubernetes ansible 2>/dev/null || true)
+
+  shell:
+    name: shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+
+      - name: Lint shell scripts
+        run: |
+          mapfile -t files < <(git ls-files '*.sh' 'scripts/*' | while read -r f; do
+            head -1 "$f" 2>/dev/null | grep -q '^#!.*\(bash\|sh\)' && echo "$f"
+          done)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "no shell scripts to lint"
+            exit 0
+          fi
+          printf '%s\n' "${files[@]}"
+          shellcheck -S warning "${files[@]}"
+
+  terraform:
+    name: terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip when no sources are committed
+        id: guard
+        run: |
+          if [ -z "$(find terraform -name '*.tf' -print -quit 2>/dev/null)" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::no Terraform sources yet; see terraform/README.md"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.guard.outputs.present == 'true'
+
+      - name: Format and validate
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          terraform fmt -check -recursive terraform/
+          for d in terraform/environments/*/; do
+            terraform -chdir="$d" init -backend=false
+            terraform -chdir="$d" validate
+          done
+
+  ansible:
+    name: ansible
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip when no sources are committed
+        id: guard
+        run: |
+          if [ -z "$(find ansible -name '*.yml' -not -name 'README*' -print -quit 2>/dev/null)" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::no Ansible sources yet; see ansible/README.md"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.guard.outputs.present == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Lint playbooks and roles
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          python -m pip install --quiet ansible-lint
+          ansible-lint ansible/
+
+  helm:
+    name: helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip when no sources are committed
+        id: guard
+        run: |
+          if [ ! -f helmfile/helmfile.yaml.gotmpl ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::no Helmfile sources yet; see helmfile/README.md"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Render every release without a cluster
+        if: steps.guard.outputs.present == 'true'
+        run: |
+          # Rendering offline proves the templates are valid and, more
+          # usefully, that every chart version is actually pinned.
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          helm plugin install https://github.com/databus23/helm-diff || true
+          curl -fsSL -o /tmp/helmfile.tgz \
+            https://github.com/helmfile/helmfile/releases/latest/download/helmfile_linux_amd64.tar.gz
+          tar -xzf /tmp/helmfile.tgz -C /tmp helmfile
+          sudo install /tmp/helmfile /usr/local/bin/helmfile
+          helmfile -e example -f helmfile/helmfile.yaml.gotmpl template
