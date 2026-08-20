@@ -956,10 +956,10 @@ solver that uses Gateway API.
 flowchart TB
   subgraph issuance["ACME HTTP-01 issuance through Gateway API"]
     direction TB
-    t1["Certificate created<br/>issue-temporary-certificate: true"]
+    t1["Certificate created<br/>with the temporary<br/>certificate annotation"]
     t2["cert-manager<br/>enableGatewayAPI: true"]
-    t3["ACME Order and Challenge"]
-    t4["Temporary solver HTTPRoute<br/>attaches to the http listener<br/>serves /.well-known/acme-challenge/"]
+    t3["ACME Order<br/>and Challenge"]
+    t4["Temporary solver HTTPRoute<br/>attaches to the http listener<br/>serves the challenge path"]
     t5["Certificate authority<br/>validates over plain HTTP :80<br/>through the same public edge"]
     t6["TLS Secret written<br/>referenced by the https listener"]
     t7["Solver route removed<br/>renewal repeats the same loop"]
