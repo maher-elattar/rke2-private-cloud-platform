@@ -15,10 +15,10 @@ distributed storage, and private administrative access.
 
 ## Contents
 
-1. [Problem statement](#1-problem-statement)
-2. [Solution overview](#2-solution-overview)
+1. [Overview](#1-overview)
+2. [Design principles](#2-design-principles)
 3. [Architecture](#3-architecture)
-4. [Deployment model](#4-deployment-model)
+4. [Configuration and gates](#4-configuration-and-gates)
 5. [Network foundation](#5-network-foundation)
 6. [Cluster provisioning](#6-cluster-provisioning)
 7. [Pod networking and traffic flows](#7-pod-networking-and-traffic-flows)
@@ -38,74 +38,123 @@ distributed storage, and private administrative access.
 
 ---
 
-## 1. Problem statement
+## 1. Overview
 
-### 1.1 Operating context
+### 1.1 The cluster
 
-An organisation running its own physical servers needs Kubernetes: somewhere
-to run internal services and customer-facing web workloads, with persistent
-state, automatic TLS, and a real high-availability story rather than a single
-node and a good backup.
+Three dedicated servers, each running a Proxmox hypervisor, each hosting one
+RKE2 virtual machine. All three nodes are control-plane and etcd members, and
+they also run the workloads.
 
-Managed Kubernetes answers the hard questions on your behalf and hides them.
-On owned hardware, every one of them has to be answered explicitly.
+```text
+host-01 (Proxmox)          host-02 (Proxmox)          host-03 (Proxmox)
+└── rke2-cp-01 (VM)        └── rke2-cp-02 (VM)        └── rke2-cp-03 (VM)
+    ├── OS disk                ├── OS disk                ├── OS disk
+    └── storage disk           └── storage disk           └── storage disk
 
-| Question | Consequence when unanswered |
-| --- | --- |
-| Where do the control-plane members physically live? | A single machine failure can take the majority of etcd and stop the cluster |
-| What happens to etcd when a workload saturates a link? | Delayed heartbeats trigger leader elections, which present as general cluster instability |
-| Does pod traffic pay a tunnel tax it does not need? | Bandwidth and CPU spent on encapsulation the underlay never required |
-| How does an application get a public hostname and a valid certificate? | Manual certificate work on every new hostname, and expiry incidents |
-| What happens to data when a pod is rescheduled or a node dies? | State lives on one machine and disappears with it |
-| How do operators reach internal dashboards? | Either an ad-hoc tunnel per service, or an administrative interface published to the internet |
-| What stops one tenant reaching another tenant's traffic? | Namespaces that look isolated but are not |
+FAILURE DOMAIN A           FAILURE DOMAIN B           FAILURE DOMAIN C
+```
 
-### 1.2 What a cluster does not give you
+Three networks carry three classes of traffic, and the separation is decided
+before RKE2 is installed:
 
-The distinction this platform is built around:
+```text
+eth0  NAT egress      192.168.100.0/24  MTU 1500  image pulls, updates, outbound
+eth1  control fabric  10.10.1.0/24      MTU 1400  API, supervisor, etcd, kubelet
+eth2  pod fabric      10.10.2.0/24      MTU 1400  pod-to-pod, storage replication
+```
 
-> A cluster schedules pods. A platform gives an application a stable public
-> hostname, a certificate that renews itself, storage that outlives the pod,
-> and a boundary a team can operate inside.
+Kubernetes then inherits that topology rather than creating it:
 
-The gap between those two things is where the engineering went.
+- **Cilium** for pod networking, with native routing over the shared Layer 2
+  pod fabric and eBPF in place of kube-proxy.
+- **Traefik** for traffic entering the cluster, bound to each node's own ports
+  80 and 443.
+- **Gateway API** for defining how that traffic is routed.
+- **cert-manager** for automated TLS certificates.
+- **Longhorn** for replicated persistent storage on the dedicated disks.
+- **NetBird** for private administrative access.
 
-The second distinction is that most of the answers are not Kubernetes
-settings. They are properties of the network and the hardware underneath,
-decided before RKE2 is installed. Kubernetes inherits a topology, and no CNI
-can compensate for one that was never designed.
-
-### 1.3 Derived requirements
-
-1. Survive the loss of one physical machine without losing the cluster.
-2. Prevent workload traffic from destabilising the control plane.
-3. Give applications a public HTTPS endpoint with certificates that renew
-   themselves.
-4. Provide persistent storage that survives pod rescheduling and node loss.
-5. Keep administrative interfaces off the public internet.
-6. Let a tenant operate inside a namespace without cluster-wide rights.
-
----
-
-## 2. Solution overview
-
-### 2.1 What the platform delivers
-
-Three physical machines, each running a Proxmox hypervisor, each hosting one
-RKE2 virtual machine. The three nodes form a control plane with embedded etcd
-and also run the workloads.
-
-Underneath Kubernetes, three separate networks carry three classes of traffic.
-Inside Kubernetes, Cilium routes pod traffic natively with no overlay and
-replaces kube-proxy with eBPF. At the edge, Traefik implements Gateway API on
-the nodes' own ports 80 and 443, and cert-manager issues and renews every
-certificate. Longhorn turns a dedicated disk on each node into replicated
-block storage. A mesh router pod gives operators a private path into the
-cluster networks without publishing anything.
+Phases 1 to 4 of the build leave Kubernetes healthy, but still only a cluster.
+A cluster can schedule pods and provide internal networking. It does not give
+an application a stable public entry point, a certificate that renews itself,
+storage that outlives the pod, or a safe way for an operator to reach a private
+cluster network. Phases 5 and 6 add that layer, and sections 8 to 12 are where
+each piece of it is documented.
 
 ![Every layer of the finished platform and how they depend on each other](docs/assets/diagrams/article/16-platform-summary.png)
 
-### 2.2 Design principles
+### 1.2 What this repository delivers
+
+| What it contains | Where |
+| --- | --- |
+| The full architecture, layer by layer, with the tradeoff each choice carries | Sections 3 to 12 |
+| Every phase of the build, as an ordered flow with the command that runs it | [Section 1.3](#13-build-flow) |
+| One machine-readable description of an environment, and a checker for it | [`config/`](config/README.md) |
+| Eight decisions written up with the alternatives that were rejected | [`docs/adr/`](docs/adr/) |
+| Six operational runbooks, each stating whether it has been exercised | [`docs/runbooks/`](docs/runbooks/README.md) |
+| Ten failure scenarios, with what continues and what stops in each | [`docs/failure-model.md`](docs/failure-model.md) |
+| Tooling that refuses to publish a leaked identifier or a credential | [`scripts/`](scripts/README.md) |
+
+### 1.3 Build flow
+
+The platform is built as an ordered sequence, because the dependencies are
+real. Each phase has one command, and the section it links to explains what
+that phase does and how to prove it worked.
+
+| Phase | Command | Builds | Detail |
+| --- | --- | --- | --- |
+| 0 | `make validate-config` | Nothing. Checks the configuration and tool versions | [§4](#4-configuration-and-gates) |
+| 1 | `make underlay` | The two private fabrics, the L4 load balancer, three virtual machines | [§5](#5-network-foundation) · [ADR-0002](docs/adr/0002-separate-control-and-pod-networks.md) |
+| 2 | `make hosts` | Hypervisor bridges, packages, kernel settings, swap and iSCSI | [§5.6](#56-deploying-the-network-foundation) |
+| 2 | `make storage-disks` | A dedicated `ext4` disk per node at `/var/lib/longhorn` | [§10.5](#105-deploying-storage) |
+| 3 | `make cluster` | Three RKE2 servers with embedded etcd, no CNI, no kube-proxy | [§6](#6-cluster-provisioning) · [ADR-0001](docs/adr/0001-compact-three-node-topology.md) |
+| 4 | `make cni` | Gateway API definitions, then Cilium native routing and eBPF services | [§7](#7-pod-networking-and-traffic-flows) · [ADR-0003](docs/adr/0003-cilium-native-routing.md) · [ADR-0004](docs/adr/0004-cilium-kube-proxy-replacement.md) |
+| 5 | `make edge` | Traefik on each node's own ports 80 and 443, and the `GatewayClass` | [§8](#8-public-application-edge) · [ADR-0005](docs/adr/0005-gateway-api.md) · [ADR-0006](docs/adr/0006-traefik-host-network.md) |
+| 5 | `make tls` | cert-manager, and the staging and production ACME issuers | [§9](#9-automated-tls) |
+| 5 | `make storage` | Longhorn, and the default storage class | [§10](#10-persistent-storage) · [ADR-0007](docs/adr/0007-longhorn-replication.md) |
+| 6 | `make access` | The mesh router pod, and the tenant namespace boundary | [§11](#11-private-administrative-access) · [ADR-0008](docs/adr/0008-private-administrative-access.md) |
+| 7 | `make verify` | Nothing. Asserts every property this document claims | [§16](#16-verification) |
+
+`make bootstrap` runs phases 1 to 3 and `make platform` runs 4 and 5, for when
+you are building rather than working through it a step at a time. The full
+walkthrough is [`docs/runbooks/bootstrap.md`](docs/runbooks/bootstrap.md).
+
+Two of those phases have a gate that has to pass before the next one starts —
+the MTU path after phase 2, and the API endpoint after phase 3. Both are in
+[§4.1](#41-the-two-gates), and both exist because proceeding past them produces
+symptoms that point at the wrong layer.
+
+### 1.4 Why three nodes
+
+The arithmetic decides it. etcd uses Raft, which needs a majority of members to
+acknowledge every write, so three members tolerate the loss of one and two
+members tolerate nothing:
+
+> Three members is the smallest configuration that tolerates any failure at
+> all. Two is strictly worse than one for availability: it doubles the failure
+> surface without adding fault tolerance.
+>
+> — [ADR-0001](docs/adr/0001-compact-three-node-topology.md)
+
+Three machines existed, so all three are servers rather than three
+control-plane nodes plus workers, which would have needed five. The cost is
+that every node carries the control-plane taint and every platform component
+has to tolerate it.
+
+That is the pattern throughout: the topology is chosen first, and Kubernetes
+inherits it. The clearest example is pod networking, where the nodes already
+share a Layer 2 segment and an overlay would add a header to every packet to
+solve a problem this underlay does not have:
+
+> That is a real problem with a good solution. It is not this network's
+> problem.
+>
+> — [ADR-0003](docs/adr/0003-cilium-native-routing.md)
+
+---
+
+## 2. Design principles
 
 | Principle | Rationale |
 | --- | --- |
@@ -118,7 +167,7 @@ cluster networks without publishing anything.
 | Internal services are unreachable by absence of a route | Not by a rule that could be misconfigured |
 | Test the property, not its proxy | A `Running` pod does not prove a port is bound; a `Bound` claim does not prove data persists |
 
-### 2.3 Platform layers
+The layers those principles produce, bottom to top:
 
 ```text
 Physical machines  ── three hypervisors, three independent failure domains
@@ -220,32 +269,24 @@ The rule the whole topology exists to enforce:
 
 > Never place two RKE2 server VMs on the same physical host.
 
-etcd uses Raft and needs a majority to acknowledge every write. Three members
-means the majority is two, so one may be lost. Put two members on one machine
-and that machine's failure takes both, leaving one of three, no majority, and
-a cluster that cannot accept writes. Co-locating converts a fault-tolerant
-cluster into a more expensive single point of failure.
+Put two etcd members on one machine and that machine's failure takes both,
+leaving one of three, no majority, and a cluster that cannot accept writes.
+Co-locating converts a fault-tolerant cluster into a more expensive single
+point of failure. The arithmetic behind that is in
+[section 1.4](#14-why-three-nodes).
 
-| Cluster size | Quorum | Tolerated losses |
-| --- | --- | --- |
-| 1 | 1 | 0 |
-| 2 | 2 | 0 |
-| **3** | **2** | **1** |
-| 5 | 3 | 2 |
-
-### 3.3 The compact three-node model
+### 3.3 What the compact model costs
 
 All three nodes are RKE2 **servers**: control plane, etcd member and workload
-host at once. There are no dedicated workers.
+host at once. There are no dedicated workers, because there were three
+machines and a conventional split would have needed five.
 
-Three machines is the smallest cluster that tolerates a machine failure.
-Dedicating those three to control-plane duty and adding workers means buying a
-fourth and fifth machine before running anything.
-
-The cost is real and worth stating: every node carries the
+The cost is worth stating plainly: every node carries the
 `node-role.kubernetes.io/control-plane:NoSchedule` taint, so every platform
-component must tolerate it, and every sub-component of a multi-workload chart
-must tolerate it independently.
+component must tolerate it — and every sub-component of a multi-workload chart
+must tolerate it independently. A single sub-component missing that toleration
+is the most common way an install of this shape half-succeeds, which is why it
+appears in [troubleshooting](docs/runbooks/troubleshooting.md).
 
 > Full detail: **[docs/architecture.md](docs/architecture.md)** — design
 > goals, physical topology, embedded etcd, the external load balancer,
@@ -253,52 +294,32 @@ must tolerate it independently.
 
 ---
 
-## 4. Deployment model
+## 4. Configuration and gates
 
-### 4.1 Stages
+The build flow and the command for each phase are in
+[section 1.3](#13-build-flow). This section covers the two places where order
+is load-bearing, and how an environment is selected.
 
-The platform is built as an ordered sequence rather than a set of manifests
-applied at once, because the dependencies are real: two of the steps below
-cannot be verified after the fact.
-
-| Stage | Command | Owns | Cluster impact |
-| --- | --- | --- | --- |
-| 0 | `make validate-config` | Configuration and tool validation | None — reads one file |
-| 1 | `make underlay` | Fabrics, load balancer, virtual machines | Creates infrastructure |
-| 2 | `make hosts` | Bridges, packages, sysctls | Configures machines |
-| 2 | `make storage-disks` | Formats and mounts the dedicated disks | Destructive, asks explicitly |
-| 3 | `make cluster` | Three RKE2 servers, embedded etcd | Creates the cluster |
-| 4 | `make cni` | Gateway API definitions, Cilium native routing | Cluster becomes usable |
-| 5 | `make edge` | The public application edge | Platform starts serving |
-| 5 | `make tls` | Certificate automation and the ACME issuers | Hostnames get certificates |
-| 5 | `make storage` | Replicated block storage, the default class | Volumes can be claimed |
-| 6 | `make access` | Private mesh router, tenant boundaries | Administrative path opens |
-| 7 | `make verify` | Asserts every documented property | None — reads and test requests |
-
-`make bootstrap` runs stages 1 to 3 in order and `make platform` runs stages 4
-and 5, for when you are building rather than working through it a step at a
-time.
-
-### 4.2 The two gates
+### 4.1 The two gates
 
 Most ordering mistakes are recoverable. These two are not, in the sense that
 proceeding past them produces symptoms that point at the wrong layer for as
 long as nobody thinks to go back and check.
 
-**After stage 2 — the MTU path must hold end to end.** A single hop at the
+**After phase 2 — the MTU path must hold end to end.** A single hop at the
 wrong MTU does not fail loudly. Small requests succeed, DNS resolves, TLS
 handshakes complete, and `ping` at default size works. What breaks is
 large-payload transfer, weeks later, looking like an application bug.
 
-**After stage 3 — the API endpoint must answer before the CNI installs.**
+**After phase 3 — the API endpoint must answer before the CNI installs.**
 Cilium cannot bootstrap through the `kubernetes` Service, because Service
 forwarding is exactly what Cilium is about to provide. It is pointed at the
 load balancer's private address instead. Install the CNI against an endpoint
 nobody verified and every later symptom looks like a CNI fault.
 
-### 4.3 Selecting an environment
+### 4.2 Selecting an environment
 
-Every stage reads one file, and which file is the only thing that distinguishes
+Every phase reads one file, and which file is the only thing that distinguishes
 one environment from another:
 
 ```bash
@@ -333,7 +354,7 @@ make plan
 If the plan does not describe what you intended, the correction belongs in the
 configuration rather than in a manual adjustment afterwards.
 
-### 4.4 Environment configuration
+### 4.3 The configuration contract
 
 [`config/examples/lab.yaml`](config/examples/lab.yaml) is the single
 machine-readable description of an environment: three failure domains, three
