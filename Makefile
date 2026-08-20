@@ -1,40 +1,120 @@
-# RKE2 Private Cloud Platform — repository tasks
+# RKE2 Private Cloud Platform — task surface
 #
-# Everything here operates on the repository itself. Nothing needs a cluster,
-# a hypervisor or any credential.
+# Two kinds of target live here.
+#
+#   Stages    Build or change a platform. They need credentials, a reachable
+#             environment, and the declarative sources for that stage.
+#
+#   Checks    Operate on this repository alone. They need no cluster, no
+#             hypervisor and no credential, which is why pull-request CI can
+#             run all of them.
 
 SHELL       := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-D2_SRC  := $(wildcard docs/assets/diagrams/sources/*.d2)
-D2_SVG  := $(patsubst docs/assets/diagrams/sources/%.d2,docs/assets/diagrams/rendered/%.svg,$(D2_SRC))
-D2_OPTS := --layout elk --theme 0 --pad 40
+# Which environment to act on, and the configuration that describes it.
+ENV              ?= example
+PLATFORM_CONFIG  ?= config/examples/lab.yaml
+export PLATFORM_CONFIG
+
+TF        := terraform -chdir=terraform/environments/$(ENV)
+ANSIBLE   := ansible-playbook -i ansible/inventories/$(ENV)
+HELMFILE  := helmfile -e $(ENV) -f helmfile/helmfile.yaml.gotmpl
+
+MERMAID_DIR := docs/assets/diagrams/mermaid
+MERMAID_SRC := $(wildcard $(MERMAID_DIR)/*.mmd)
+
+# A stage refuses to half-run. If the declarative source for it is not
+# committed yet, say which path is missing and stop, rather than applying a
+# partial change and leaving an operator to work out what happened.
+define require_sources
+	@if [ -z "$$(find $(1) -mindepth 1 -not -name 'README.md' -print -quit 2>/dev/null)" ]; then \
+	  printf 'no sources in %s yet.\n' '$(1)'; \
+	  printf 'The contract this stage must satisfy is in %s/README.md\n' '$(1)'; \
+	  exit 1; \
+	fi
+endef
 
 .PHONY: help
 help: ## Show this help
 	@echo "RKE2 Private Cloud Platform"
 	@echo
-	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-24s\033[0m %s\n", $$1, $$2}'
+	@echo "Stages:"
+	@grep -E '^[a-zA-Z0-9_-]+:.*?##@stage ' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?##@stage "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 	@echo
+	@echo "Checks:"
+	@grep -E '^[a-zA-Z0-9_-]+:.*?##@check ' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?##@check "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@echo
+	@echo "ENV=$(ENV)  PLATFORM_CONFIG=$(PLATFORM_CONFIG)"
 	@echo "Before publishing, run: make publish-check"
+
+# ---------------------------------------------------------------------------
+# Stages
+# ---------------------------------------------------------------------------
+
+.PHONY: doctor
+doctor: ##@stage Validate the environment configuration and tool versions
+	@python3 scripts/doctor --config "$(PLATFORM_CONFIG)"
+
+.PHONY: plan
+plan: doctor ##@stage Show what would change, without changing anything
+	$(call require_sources,terraform)
+	@$(TF) plan
+	$(call require_sources,helmfile)
+	@$(HELMFILE) diff
+
+.PHONY: bootstrap
+bootstrap: doctor ##@stage Stages 1-3: underlay, hosts, cluster
+	$(call require_sources,terraform)
+	@$(TF) apply
+	$(call require_sources,ansible)
+	@$(ANSIBLE) ansible/playbooks/prepare-proxmox.yml
+	@$(ANSIBLE) ansible/playbooks/prepare-nodes.yml
+	@$(ANSIBLE) ansible/playbooks/bootstrap-rke2.yml
+
+.PHONY: platform
+platform: ##@stage Stages 4-5: CNI, edge, certificates, storage
+	$(call require_sources,helmfile)
+	@$(HELMFILE) apply
+	$(call require_sources,kubernetes)
+	@kubectl apply -k kubernetes/platform/gateway-api
+	@kubectl apply -k kubernetes/platform/cert-issuers
+	@kubectl apply -k kubernetes/platform/storage
+
+.PHONY: access
+access: ##@stage Stage 6: private administrative path and tenant boundaries
+	$(call require_sources,kubernetes)
+	@kubectl apply -k kubernetes/access/netbird
+	@kubectl apply -k kubernetes/platform/tenant-rbac
+
+.PHONY: verify
+verify: ##@stage Stage 7: assert every documented property
+	$(call require_sources,tests)
+	@bash tests/run.sh
+
+.PHONY: evidence
+evidence: ##@stage Capture a sanitized record of a verification run
+	$(call require_sources,tests)
+	@bash tests/collect-evidence.sh
 
 # ---------------------------------------------------------------------------
 # Checks
 # ---------------------------------------------------------------------------
 
 .PHONY: check
-check: lint links structure check-safety ## Run all checks that need no extra tools
+check: lint links structure diagrams-check check-safety ##@check Everything that needs no extra tooling
 
 .PHONY: lint
-lint: ## Lint Markdown
+lint: ##@check Lint Markdown
 	@command -v markdownlint-cli2 >/dev/null 2>&1 \
 		&& markdownlint-cli2 "**/*.md" "#node_modules" \
 		|| npx --yes markdownlint-cli2 "**/*.md" "#node_modules"
 
 .PHONY: links
-links: ## Check internal Markdown links resolve
+links: ##@check Check internal Markdown links resolve
 	@echo "checking internal links..."
 	@broken=$$( \
 	  git ls-files '*.md' | while IFS= read -r f; do \
@@ -57,80 +137,88 @@ links: ## Check internal Markdown links resolve
 	echo "  all internal links resolve"
 
 .PHONY: structure
-structure: ## Verify the expected repository structure exists
+structure: ##@check Verify the expected repository structure exists
 	@echo "checking repository structure..."
 	@fail=0; \
 	for p in README.md LICENSE SECURITY.md CONTRIBUTING.md Makefile \
 	         .editorconfig .gitignore .gitattributes .markdownlint.json .gitleaks.toml \
-	         config/README.md config/examples/lab.yaml \
+	         config/README.md config/schema.json config/examples/lab.yaml \
 	         scripts/README.md scripts/check-public-safety.sh \
+	         scripts/sync-diagrams.sh scripts/doctor \
 	         docs/README.md docs/architecture.md docs/network-design.md \
 	         docs/traffic-flows.md docs/failure-model.md docs/storage-design.md \
 	         docs/security-model.md docs/case-study.md docs/articles.md \
 	         docs/adr/README.md docs/assets/diagrams/README.md \
+	         docs/runbooks/README.md docs/runbooks/bootstrap.md \
+	         docs/runbooks/upgrade.md docs/runbooks/node-failure.md \
+	         docs/runbooks/etcd-restore.md docs/runbooks/longhorn-restore.md \
+	         docs/runbooks/troubleshooting.md \
+	         terraform/README.md ansible/README.md helmfile/README.md \
+	         kubernetes/README.md tests/README.md evidence/README.md \
 	         .github/workflows/docs.yml .github/workflows/security.yml \
+	         .github/workflows/validate.yml \
 	         .github/pull_request_template.md .github/ISSUE_TEMPLATE/config.yml; do \
 	  [ -f "$$p" ] || { echo "  MISSING  $$p"; fail=1; }; \
 	done; \
 	for n in 0001 0002 0003 0004 0005 0006 0007 0008; do \
 	  ls docs/adr/$$n-*.md >/dev/null 2>&1 || { echo "  MISSING  docs/adr/$$n-*.md"; fail=1; }; \
 	done; \
-	for d in architecture-overview network-routing gateway-tls-flow \
-	         storage-failure-domains private-access; do \
-	  [ -f "docs/assets/diagrams/rendered/$$d.svg" ] || { echo "  MISSING  docs/assets/diagrams/rendered/$$d.svg"; fail=1; }; \
-	  [ -f "docs/assets/diagrams/sources/$$d.d2" ] || { echo "  MISSING  docs/assets/diagrams/sources/$$d.d2"; fail=1; }; \
+	for d in architecture-overview deployment-sequence network-routing \
+	         gateway-request-path tls-issuance storage-failure-domains \
+	         private-access; do \
+	  [ -f "$(MERMAID_DIR)/$$d.mmd" ] || { echo "  MISSING  $(MERMAID_DIR)/$$d.mmd"; fail=1; }; \
 	done; \
 	[ $$fail -eq 0 ] && echo "  structure ok" || exit 1
 
 .PHONY: check-safety
-check-safety: ## Publication safety scan (working tree)
+check-safety: ##@check Publication safety scan (working tree)
 	@bash scripts/check-public-safety.sh
 
 .PHONY: check-safety-history
-check-safety-history: ## Publication safety scan, including all Git history
+check-safety-history: ##@check Publication safety scan, including all Git history
 	@bash scripts/check-public-safety.sh --history
 
 .PHONY: gitleaks
-gitleaks: ## Secret scan with Gitleaks
+gitleaks: ##@check Secret scan with Gitleaks
 	@command -v gitleaks >/dev/null 2>&1 \
 		|| { echo "gitleaks not installed: https://github.com/gitleaks/gitleaks"; exit 2; }
 	@gitleaks detect --source . --config .gitleaks.toml --redact --verbose
 
 .PHONY: publish-check
-publish-check: check gitleaks check-safety-history diagrams-check ## Full pre-publication audit
+publish-check: check gitleaks check-safety-history ##@check Full pre-publication audit
 	@echo
 	@echo "Pre-publication audit complete."
 	@echo "Also confirm by hand:"
-	@echo "  - git remote -v      is the remote intended?"
-	@echo "  - git log --format='%an <%ae>'   is the author identity intended?"
+	@echo "  - git remote -v                    is the remote intended?"
+	@echo "  - git log --format='%an <%ae>'     is the author identity intended?"
 	@echo "  - .public-safety-identifiers existed for the scan above"
+	@echo "  - does the documentation claim anything not yet implemented?"
+	@echo "    No scanner checks that one. It stays a human decision."
 
 # ---------------------------------------------------------------------------
 # Diagrams
 # ---------------------------------------------------------------------------
+#
+# The .mmd files are the source of truth. The documentation embeds them as
+# fenced mermaid blocks, which GitHub renders directly — so a reader needs no
+# toolchain and the repository carries no generated images that can drift from
+# the source they came from.
 
 .PHONY: diagrams
-diagrams: $(D2_SVG) ## Render all diagrams from their D2 sources
-
-docs/assets/diagrams/rendered/%.svg: docs/assets/diagrams/sources/%.d2
-	@command -v d2 >/dev/null 2>&1 \
-		|| { echo "d2 not installed: https://d2lang.com/tour/install"; exit 2; }
-	@echo "rendering $< -> $@"
-	@d2 $(D2_OPTS) "$<" "$@"
+diagrams: ##@check Write every diagram source into the documents that embed it
+	@bash scripts/sync-diagrams.sh
 
 .PHONY: diagrams-check
-diagrams-check: ## Verify every D2 source compiles and has a committed SVG
-	@command -v d2 >/dev/null 2>&1 \
-		|| { echo "  SKIP  d2 not installed — cannot verify diagram sources"; exit 0; }
-	@fail=0; \
-	for f in $(D2_SRC); do \
-	  out="docs/assets/diagrams/rendered/$$(basename "$$f" .d2).svg"; \
-	  d2 $(D2_OPTS) "$$f" /dev/null >/dev/null 2>&1 \
-	    || { echo "  FAILED TO COMPILE  $$f"; fail=1; }; \
-	  [ -f "$$out" ] || { echo "  NO COMMITTED SVG  $$out"; fail=1; }; \
-	done; \
-	[ $$fail -eq 0 ] && echo "  all diagram sources compile and have committed SVGs" || exit 1
+diagrams-check: ##@check Verify every embedded diagram matches its source
+	@bash scripts/sync-diagrams.sh --check
 
-.PHONY: diagrams-clean
-diagrams-clean: ## Remove rendered SVGs (they are committed — use with care)
-	@rm -f $(D2_SVG)
+.PHONY: diagrams-render
+diagrams-render: ##@check Render diagrams locally to inspect them (needs npx)
+	@mkdir -p .render
+	@for f in $(MERMAID_SRC); do \
+	  n=$$(basename "$$f" .mmd); \
+	  echo "rendering $$f"; \
+	  npx --yes @mermaid-js/mermaid-cli@11.12.0 -i "$$f" -o ".render/$$n.svg" \
+	    >/dev/null 2>&1 || { echo "  FAILED  $$f"; exit 1; }; \
+	done
+	@echo "wrote .render/ — not committed, see .gitignore"

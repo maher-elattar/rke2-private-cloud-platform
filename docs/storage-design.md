@@ -7,7 +7,50 @@ what that does not cover.
 All names and addresses are synthetic; see
 [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
-![Storage and failure domains](assets/diagrams/rendered/storage-failure-domains.svg)
+<!-- diagram:storage-failure-domains -->
+
+```mermaid
+flowchart TB
+  pvc["PersistentVolumeClaim<br/>storageClassName platform-block<br/>accessModes ReadWriteOnce"]
+  sc["StorageClass platform-block · default<br/>provisioner driver.longhorn.io<br/>numberOfReplicas 2<br/>reclaimPolicy Retain"]
+  vol["Longhorn volume<br/>two replicas, each on a<br/>different failure domain"]
+
+  subgraph fdA["Failure domain A · host-01"]
+    da["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
+    ra["Replica 1"]
+    da --> ra
+  end
+
+  subgraph fdB["Failure domain B · host-02"]
+    db["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
+    rb["Replica 2"]
+    db --> rb
+  end
+
+  subgraph fdC["Failure domain C · host-03"]
+    dc["Dedicated disk<br/>ext4 at /var/lib/longhorn<br/>mounted by UUID"]
+    rc["Spare capacity<br/>rebuild target if a<br/>replica is lost"]
+    dc --> rc
+  end
+
+  pvc --> sc --> vol
+  vol -->|"replica 1"| ra
+  vol -->|"replica 2"| rb
+  vol -.->|"eligible, unused"| rc
+
+  classDef volStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+  classDef diskStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
+  classDef repStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
+  class pvc,sc,vol volStyle
+  class da,db,dc,rc diskStyle
+  class ra,rb repStyle
+
+  style fdA fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style fdB fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style fdC fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+```
+
+<!-- /diagram:storage-failure-domains -->
 
 ---
 

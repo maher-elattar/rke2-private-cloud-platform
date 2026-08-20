@@ -34,15 +34,17 @@
       actually built there
 - [ ] Nothing is described as **validated** unless a command was run and its
       output checked
-- [ ] Nothing is described as existing in this repository unless it does
-- [ ] The [status table](../README.md#public-reference-implementation-status)
-      still reflects reality after this change
+- [ ] Where a procedure has not been exercised on a real cluster, its runbook
+      says so
+- [ ] Each layer's README still reflects its actual state after this change
 
 ## Checks
 
 - [ ] `make check` passes
-- [ ] `make diagrams` run and both the `.d2` and the regenerated `.svg`
-      committed (if a diagram changed)
+- [ ] `make diagrams` run and the `.mmd` source committed (if a diagram
+      changed), with no hand-edited `mermaid` blocks
+- [ ] `make diagrams-render` inspected, and the diagram is legible in both
+      GitHub themes
 - [ ] Internal links resolve
 
 ## Notes for the reviewer

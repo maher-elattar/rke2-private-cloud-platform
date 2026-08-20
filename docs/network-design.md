@@ -5,7 +5,48 @@ encapsulation. This document explains each choice and what it costs.
 
 All addresses are synthetic; see [`config/examples/lab.yaml`](../config/examples/lab.yaml).
 
-![Network routing](assets/diagrams/rendered/network-routing.svg)
+<!-- diagram:network-routing -->
+
+```mermaid
+flowchart TB
+  subgraph crossNode["Cross-node pod to pod · native routing"]
+    direction TB
+    a1["Pod A on rke2-cp-01<br/>10.42.0.25"]
+    a2["Cilium eBPF datapath<br/>policy and identity<br/>no encapsulation"]
+    a3["Linux routing table<br/>10.42.4.0/22 via 10.10.2.12 dev eth2<br/>installed by autoDirectNodeRoutes"]
+    a4["eth2 · pod fabric · MTU 1400<br/>the original IP packet, unchanged"]
+    a5["Cilium eBPF on rke2-cp-02<br/>destination is a local endpoint"]
+    a6["Pod B on rke2-cp-02<br/>10.42.4.30"]
+    a1 --> a2 --> a3 --> a4 --> a5 --> a6
+    na["Absent by design<br/>no VXLAN or Geneve header<br/>no tunnel endpoint state<br/>no encapsulation MTU tax"]
+  end
+
+  subgraph clusterIP["ClusterIP to backend · eBPF service forwarding"]
+    direction TB
+    b1["Client pod<br/>connect() to 10.43.5.20:80"]
+    b2["eBPF socket hook<br/>intercepts before the<br/>packet is built"]
+    b3["eBPF service map · O(1) lookup<br/>key 10.43.5.20 TCP 80<br/>value 10.42.0.50 · 10.42.4.30"]
+    b4["Backend selected<br/>destination rewritten in place"]
+    b5["Local delivery, or the<br/>path on the left if remote"]
+    b6["Backend pod<br/>10.42.4.30:8080"]
+    b1 --> b2 --> b3 --> b4 --> b5 --> b6
+    nb["Absent by design<br/>no KUBE-SERVICES, KUBE-SVC<br/>or KUBE-SEP chains<br/>no linear traversal per connection"]
+  end
+
+  classDef podStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+  classDef kernStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
+  classDef wireStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
+  classDef negStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
+  class a1,a6,b1,b6 podStyle
+  class a2,a5,b2,b3,b4 kernStyle
+  class a3,a4,b5 wireStyle
+  class na,nb negStyle
+
+  style crossNode fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style clusterIP fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+```
+
+<!-- /diagram:network-routing -->
 
 ---
 

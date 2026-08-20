@@ -32,8 +32,8 @@ opposite mistake costs considerably more.
 
 ## The example topology
 
-The prose, the configuration contract and the D2 diagrams use one consistent
-example topology:
+The prose, the configuration contract and the Mermaid diagrams use one
+consistent example topology:
 
 | Category | What is used |
 | --- | --- |

@@ -69,8 +69,10 @@ paths = [
   '''scripts/check-public-safety\.sh$''',
   # Enumerates the categories of identifier to scan for; contains none.
   '''\.public-safety-identifiers\.example$''',
-  # Generated from the .d2 sources; scanned as text by the safety script.
-  '''docs/assets/diagrams/.*\.svg$''',
+  # Upstream vendor artwork. Path data in these files matches several
+  # patterns by coincidence; their text content is scanned by the safety
+  # script instead.
+  '''docs/assets/logos/.*\.svg$''',
 ]
 
 regexes = [

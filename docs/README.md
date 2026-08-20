@@ -58,7 +58,10 @@ where it rests on reasoning about the design, it says that instead.
 ### Reference
 
 - **[assets/diagrams/](assets/diagrams/)** — figures from the published
-  articles, plus five diagrams as D2 source with committed SVG renders.
+  articles, plus seven Mermaid diagrams embedded directly in the documents
+  that use them.
+- **[runbooks/](runbooks/README.md)** — six operational procedures, each
+  stating whether it has been exercised on a real cluster.
 - **[articles.md](articles.md)** — the two published articles this
   architecture was originally written up in, and how they relate to this
   repository.

@@ -7,10 +7,12 @@
 # would publish exactly what the scan exists to prevent.
 .public-safety-identifiers
 
-# Real environment configuration. Only the README and the synthetic example
-# belong in config/.
+# Real environment configuration. Only the README, the schema and the
+# synthetic example belong in config/. The allowlist is deliberate: a real
+# environment file dropped in here stays untracked by default.
 config/*
 !config/README.md
+!config/schema.json
 !config/examples/
 !config/examples/*.yaml
 
@@ -104,9 +106,14 @@ build/
 .cache/
 *.log
 
-# Local tool binaries — d2 and similar are installed, not vendored
+# Local tool binaries — installed, not vendored
 bin/
 tools/
+
+# Local diagram renders from `make diagrams-render`. Inspection aids only:
+# the documents embed the mermaid sources directly, so nothing generated
+# needs to be committed.
+.render/
 
 # ---------------------------------------------------------------------------
 # Editors and operating systems

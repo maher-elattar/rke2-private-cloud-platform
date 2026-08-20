@@ -71,14 +71,20 @@ from knowing its shape. This repository uses a deliberately synthetic topology
 substitution of the original, and the identifier file is where the original
 private ranges belong so the scan catches them if one is ever pasted in.
 
-### On SVG files
+### On diagrams
 
-Diagrams are published artefacts and are scanned as text: their labels are
-plain SVG text nodes, so an identifier in a diagram is found the same way as
-one in a Markdown file. Embedded base64 raster images are flagged separately,
-because their content cannot be inspected this way — which is one of several
-reasons the diagrams are vector, generated from
-[D2 sources](../docs/assets/diagrams/sources), and not screenshots.
+Authored diagrams are [Mermaid sources](../docs/assets/diagrams/mermaid)
+embedded in the documents as text, so an identifier in a diagram is found by
+exactly the same scan that reads a Markdown paragraph. That is the main reason
+the diagrams are text rather than images: a screenshot can carry a hostname
+that no text scan will ever see.
+
+Embedded base64 raster images are flagged separately for the same reason —
+their content cannot be inspected this way at all.
+
+The figures under `docs/assets/diagrams/article/` are PNGs and are therefore
+outside what any of this can check. They are a recorded exception rather than
+an oversight; see [SECURITY.md](../SECURITY.md).
 
 ### Relationship to Gitleaks
 

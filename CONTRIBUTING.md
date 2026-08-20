@@ -64,12 +64,25 @@ that justifies it.
 ## Before opening a PR
 
 ```bash
-make check          # markdown lint, link check, structure, safety scan
-make diagrams       # only if you changed a .d2 source
+make check          # markdown lint, links, structure, diagram sync, safety scan
+make diagrams       # only if you changed a .mmd source
 ```
 
-If you changed a diagram, commit the `.d2` **and** the regenerated `.svg` in
-the same change. A source whose render is stale is worse than no render.
+If you changed a diagram, edit the `.mmd` source and run `make diagrams` to
+write it into every document that embeds it. Do not hand-edit an embedded
+`mermaid` block: `make diagrams-check` compares the two and fails when they
+disagree, and the source is the one that should win.
+
+Check how it actually renders before committing:
+
+```bash
+make diagrams-render   # writes .render/, which is gitignored
+```
+
+The style rules — pinning text colour alongside fill so diagrams stay legible
+in both GitHub themes, and keeping the aspect ratio readable in a README
+column — are in
+[docs/assets/diagrams/README.md](docs/assets/diagrams/README.md).
 
 CI runs documentation validation and secret scanning. Neither requires any
 infrastructure credentials, and no workflow in this repository holds a secret

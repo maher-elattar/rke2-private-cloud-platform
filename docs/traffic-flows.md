@@ -12,7 +12,37 @@ All addresses are synthetic; see [`config/examples/lab.yaml`](../config/examples
 
 A client on the internet requests `https://app.example.com/`.
 
-![Gateway and TLS flow](assets/diagrams/rendered/gateway-tls-flow.svg)
+<!-- diagram:gateway-request-path -->
+
+```mermaid
+flowchart LR
+  c1["Client<br/>SNI app.example.com"]
+  c2["External L4 load balancer<br/>:443 to node :443"]
+  c3["Traefik · hostNetwork<br/>binds the node's<br/>own :80 and :443"]
+  c4["ClusterIP Service<br/>resolved through<br/>EndpointSlices"]
+  c5["Backend pod<br/>on any node, reached by<br/>Cilium native routing"]
+
+  c1 --> c2 --> c3 --> c4 --> c5
+
+  g1["GatewayClass traefik<br/>cluster operator<br/>which controller<br/>implements Gateways"]
+  g2["Gateway platform-gateway<br/>platform operator<br/>listeners · hostname · TLS<br/>allowedRoutes from Same"]
+  g3["HTTPRoute<br/>application tenant<br/>paths · headers<br/>backendRefs"]
+
+  g1 -.->|"implemented by"| c3
+  g2 -.->|"listener and TLS"| c3
+  g3 -.->|"selects the backend"| c4
+
+  classDef extStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+  classDef workStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
+  classDef apiStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
+  classDef tenantStyle fill:#f1ecfa,stroke:#5f4a9b,stroke-width:2px,color:#1d1533
+  class c1,c2 extStyle
+  class c3,c4,c5 workStyle
+  class g1,g2 apiStyle
+  class g3 tenantStyle
+```
+
+<!-- /diagram:gateway-request-path -->
 
 ```text
 Client
@@ -131,7 +161,48 @@ limits, and a routing mistake against production turns one problem into two.
 Pod A on `rke2-cp-01` (`10.42.0.25`) sends to Pod B on `rke2-cp-02`
 (`10.42.4.30`).
 
-![Network routing](assets/diagrams/rendered/network-routing.svg)
+<!-- diagram:network-routing -->
+
+```mermaid
+flowchart TB
+  subgraph crossNode["Cross-node pod to pod · native routing"]
+    direction TB
+    a1["Pod A on rke2-cp-01<br/>10.42.0.25"]
+    a2["Cilium eBPF datapath<br/>policy and identity<br/>no encapsulation"]
+    a3["Linux routing table<br/>10.42.4.0/22 via 10.10.2.12 dev eth2<br/>installed by autoDirectNodeRoutes"]
+    a4["eth2 · pod fabric · MTU 1400<br/>the original IP packet, unchanged"]
+    a5["Cilium eBPF on rke2-cp-02<br/>destination is a local endpoint"]
+    a6["Pod B on rke2-cp-02<br/>10.42.4.30"]
+    a1 --> a2 --> a3 --> a4 --> a5 --> a6
+    na["Absent by design<br/>no VXLAN or Geneve header<br/>no tunnel endpoint state<br/>no encapsulation MTU tax"]
+  end
+
+  subgraph clusterIP["ClusterIP to backend · eBPF service forwarding"]
+    direction TB
+    b1["Client pod<br/>connect() to 10.43.5.20:80"]
+    b2["eBPF socket hook<br/>intercepts before the<br/>packet is built"]
+    b3["eBPF service map · O(1) lookup<br/>key 10.43.5.20 TCP 80<br/>value 10.42.0.50 · 10.42.4.30"]
+    b4["Backend selected<br/>destination rewritten in place"]
+    b5["Local delivery, or the<br/>path on the left if remote"]
+    b6["Backend pod<br/>10.42.4.30:8080"]
+    b1 --> b2 --> b3 --> b4 --> b5 --> b6
+    nb["Absent by design<br/>no KUBE-SERVICES, KUBE-SVC<br/>or KUBE-SEP chains<br/>no linear traversal per connection"]
+  end
+
+  classDef podStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+  classDef kernStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
+  classDef wireStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
+  classDef negStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
+  class a1,a6,b1,b6 podStyle
+  class a2,a5,b2,b3,b4 kernStyle
+  class a3,a4,b5 wireStyle
+  class na,nb negStyle
+
+  style crossNode fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+  style clusterIP fill:#fbfbfc,stroke:#c2cad4,stroke-width:1px,color:#12212f
+```
+
+<!-- /diagram:network-routing -->
 
 ```text
 Pod A  10.42.0.25
@@ -238,7 +309,53 @@ An administrator on an authorised device reaches an internal service — a
 storage UI, a flow-observability UI, a database console — that has no public
 hostname.
 
-![Private access](assets/diagrams/rendered/private-access.svg)
+<!-- diagram:private-access -->
+
+```mermaid
+flowchart LR
+  subgraph publicPath["Public edge · tenant application traffic"]
+    direction TB
+    u1["Any internet client"]
+    u2["External load balancer<br/>:80 and :443"]
+    u3["Traefik and Gateway API<br/>hostname-routed, TLS terminated"]
+    u4["Tenant application services<br/>published deliberately"]
+    u1 --> u2 --> u3 --> u4
+  end
+
+  subgraph privatePath["Private administrative path"]
+    direction TB
+    d1["Authorised device<br/>enrolled mesh peer<br/>in the admin group"]
+    d2["Private mesh overlay<br/>identity-based policy"]
+    d3["Mesh router pod<br/>ip_forward = 1 · NET_ADMIN<br/>advertises 10.42.0.0/16<br/>and 10.43.0.0/16"]
+    d4["Cluster-internal networks<br/>Pod CIDR 10.42.0.0/16<br/>Service CIDR 10.43.0.0/16"]
+    s1["Storage UI<br/>ClusterIP only"]
+    s2["Flow observability<br/>ClusterIP only"]
+    s3["Internal APIs<br/>ClusterIP only"]
+    d1 --> d2 --> d3 -->|"forwards and SNATs"| d4
+    d4 --> s1
+    d4 --> s2
+    d4 --> s3
+  end
+
+  blocked["Internet client reaching for<br/>an administrative service"]
+  blocked -.->|"no route exists to follow"| d4
+
+  classDef pubStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+  classDef privStyle fill:#f1ecfa,stroke:#5f4a9b,stroke-width:2px,color:#1d1533
+  classDef innerStyle fill:#e9f5ee,stroke:#2e7d5b,stroke-width:2px,color:#12212f
+  classDef adminStyle fill:#ffffff,stroke:#41546b,stroke-width:2px,color:#12212f
+  classDef warnStyle fill:#fbeceb,stroke:#a4443c,stroke-width:2px,color:#3d1512
+  class u1,u2,u3,u4 pubStyle
+  class d1,d2,d3 privStyle
+  class d4 innerStyle
+  class s1,s2,s3 adminStyle
+  class blocked warnStyle
+
+  style publicPath fill:#f7fafd,stroke:#b8cee2,stroke-width:1px,color:#12212f
+  style privatePath fill:#fdfbff,stroke:#cdc0e4,stroke-width:1px,color:#1d1533
+```
+
+<!-- /diagram:private-access -->
 
 ```text
 Authorised administrative device

@@ -81,52 +81,36 @@ jobs:
         run: echo "::notice::Some external links did not respond. Advisory only."
 
   diagrams:
-    name: diagram sources
+    name: diagrams
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install d2
-        run: curl -fsSL https://d2lang.com/install.sh | sh -s --
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
-      - name: Every D2 source compiles
+      - name: Embedded diagrams match their sources
         run: |
+          # The .mmd files are the source of truth and the documents embed
+          # them. A drifted copy is the failure that matters here: the source
+          # says one thing and the published diagram says another.
+          make diagrams-check
+
+      - name: Every diagram source parses
+        run: |
+          # A fenced mermaid block that does not parse renders on GitHub as a
+          # raw error box, so this has to be caught before it is published.
           fail=0
-          for f in docs/assets/diagrams/sources/*.d2; do
-            if ! d2 --layout elk --theme 0 --pad 40 "$f" /dev/null >/dev/null 2>&1; then
-              echo "::error file=$f::D2 source does not compile"
+          for f in docs/assets/diagrams/mermaid/*.mmd; do
+            if ! npx --yes @mermaid-js/mermaid-cli@11.12.0 \
+                   -i "$f" -o "/tmp/$(basename "$f" .mmd).svg" >/dev/null 2>&1; then
+              echo "::error file=$f::mermaid source does not parse"
               fail=1
             fi
           done
           [ "$fail" -eq 0 ] || exit 1
-          echo "all D2 sources compile"
-
-      - name: Every source has a committed SVG
-        run: |
-          fail=0
-          for f in docs/assets/diagrams/sources/*.d2; do
-            svg="docs/assets/diagrams/rendered/$(basename "$f" .d2).svg"
-            if [ ! -f "$svg" ]; then
-              echo "::error file=$f::no committed render at $svg"
-              fail=1
-            fi
-          done
-          [ "$fail" -eq 0 ] || exit 1
-
-      - name: Committed SVGs are current
-        run: |
-          # A stale render is worse than no render: the source says one thing
-          # and the published picture says another.
-          for f in docs/assets/diagrams/sources/*.d2; do
-            svg="docs/assets/diagrams/rendered/$(basename "$f" .d2).svg"
-            d2 --layout elk --theme 0 --pad 40 "$f" "/tmp/$(basename "$svg")" >/dev/null 2>&1
-          done
-          if ! diff -q <(sed 's/d2-[0-9]*//g' docs/assets/diagrams/rendered/architecture-overview.svg) \
-                       <(sed 's/d2-[0-9]*//g' /tmp/architecture-overview.svg) >/dev/null; then
-            echo "::warning::rendered SVGs differ from sources — run 'make diagrams' and commit"
-          else
-            echo "committed renders match their sources"
-          fi
+          echo "all mermaid sources parse"
 
   structure:
     name: repository structure

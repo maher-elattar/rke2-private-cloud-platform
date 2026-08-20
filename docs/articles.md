@@ -15,6 +15,8 @@ organised by concern rather than by build order.
 
 <https://medium.com/@ahmedmaherbf/building-a-distributed-system-for-private-cloud-part-1-installing-rke2-cilium-ebpf-native-routing-a71a82a71f99>
 
+![Part 1 cover](assets/diagrams/article/01-series-overview.png)
+
 Covers the substrate:
 
 - Building the network Kubernetes inherits, before Kubernetes exists
@@ -39,6 +41,8 @@ Corresponding documentation here:
 ### Part 2 — Gateway API, distributed storage, and automated TLS
 
 <https://medium.com/@ahmedmaherbf/building-a-distributed-system-for-private-cloud-part-2-gateway-api-distributed-storage-and-d231c5e6d831>
+
+![Part 2 cover](assets/diagrams/article/08-platform-capabilities.png)
 
 Covers the platform layer built on that substrate:
 
@@ -103,12 +107,15 @@ exist.
 
 The figures under [`assets/diagrams/article/`](assets/diagrams/article) are
 reproduced from the two articles. They are the author's own diagrams, published
-as they appear here.
+as they appear here — which means some of them show the original environment's
+private VLAN identifiers and RFC 1918 addressing.
 
-The prose, the configuration contract and the D2 diagrams in this repository
-use an example topology instead — `example.com`, `host-01`–`host-03`,
-`rke2-cp-01`–`rke2-cp-03`, and addresses from RFC 1918 and the RFC 5737
-documentation ranges.
+The prose, the configuration contract and the Mermaid diagrams in this
+repository use an example topology instead — `example.com`,
+`host-01`–`host-03`, `rke2-cp-01`–`rke2-cp-03`, and addresses from RFC 1918 and
+the RFC 5737 documentation ranges. The two article covers above are the only
+figures used decoratively; every other one is referenced from the section it
+illustrates.
 
 No credentials, tokens or key material appear anywhere in this repository. See
 [SECURITY.md](../SECURITY.md) and

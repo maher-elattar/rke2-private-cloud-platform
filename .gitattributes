@@ -5,7 +5,8 @@
 *.md        text diff=markdown
 *.yaml      text
 *.yml       text
-*.d2        text
+*.mmd       text
+*.json      text
 *.sh        text eol=lf
 *.tf        text diff=terraform
 *.hcl       text
@@ -13,13 +14,11 @@
 Makefile    text
 LICENSE     text
 
-# SVGs are generated from the .d2 sources. Treat them as text so changes are
-# diffable, but exclude them from language statistics — they are output, not
-# authored content.
+# Vendor logos. Text, so a change is diffable, but not authored content.
 *.svg       text linguist-generated=true
 
 # Diagram sources are the artefact under review.
-docs/assets/diagrams/sources/*.d2  linguist-detectable=true
+docs/assets/diagrams/mermaid/*.mmd  linguist-detectable=true
 
 # Never normalise binaries, should any be added.
 *.png       binary

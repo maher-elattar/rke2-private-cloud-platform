@@ -1,119 +1,128 @@
 # Diagrams
 
-Two sets of figures.
-
 ```text
-article/    figures from the published write-up, as they appear there
-sources/    D2 diagram sources authored for this repository
-rendered/   the committed SVG renders of those sources
+mermaid/    diagram sources authored for this repository
+article/    figures reproduced from the two published articles
 ```
 
-The D2 source is the artefact under review — a diagram change should be a
-readable diff, not an opaque binary. The SVG is committed alongside it so that
-GitHub, and anyone reading the documentation, sees the picture without needing
-a toolchain.
+## How the authored diagrams work
 
-## Article figures
+The `.mmd` files are the source of truth. Documents embed them between marker
+comments, and [`scripts/sync-diagrams.sh`](../../../scripts/sync-diagrams.sh)
+writes the current source into every document that embeds it:
 
-`article/` holds the diagrams from the two published articles, reproduced as
-they appear there. They cover material the repository diagrams do not — the
-hypervisor bridge layout, the Cilium bootstrap deadlock, the VXLAN comparison,
-the Ingress-versus-Gateway-API ownership split, the Traefik capability chain,
-and the RBAC-versus-admission-policy boundary.
+````markdown
+<!-- diagram:architecture-overview -->
 
-Several of them show the original lab's VLAN IDs and RFC 1918 addressing
-rather than the example topology used in the prose. That is deliberate and is
-noted in [SECURITY.md](../../../SECURITY.md).
+```mermaid
+flowchart TB
+  ...
+```
 
-Raster figures cannot be text-scanned, so anything added there is reviewed by
-eye rather than by the safety script.
-
-## Repository diagrams
-
-| Diagram | Source | Shows |
-| --- | --- | --- |
-| [architecture-overview.svg](rendered/architecture-overview.svg) | [`.d2`](sources/architecture-overview.d2) | Internet → external load balancer → control fabric → three independent failure domains, one RKE2 server node each, joined by a separate pod fabric. Annotates etcd quorum, native routing and the absence of an overlay. This is the hero image in the README. |
-| [network-routing.svg](rendered/network-routing.svg) | [`.d2`](sources/network-routing.d2) | Two datapaths side by side: cross-node pod-to-pod via Cilium, a Linux route and the pod fabric; and ClusterIP resolution through the eBPF service map. Each is annotated with what is explicitly *not* on the path — no VXLAN, no iptables service chains. |
-| [gateway-tls-flow.svg](rendered/gateway-tls-flow.svg) | [`.d2`](sources/gateway-tls-flow.d2) | The public request path from client to backend pod, the cert-manager ACME HTTP-01 issuance loop including the certificate bootstrap dependency, and the GatewayClass / Gateway / HTTPRoute ownership split. |
-| [storage-failure-domains.svg](rendered/storage-failure-domains.svg) | [`.d2`](sources/storage-failure-domains.d2) | Three hosts, one node each, a dedicated storage disk per node, a volume with two replicas in different failure domains, and `Retain` behaviour — with an explicit statement that two replicas is not a backup. |
-| [private-access.svg](rendered/private-access.svg) | [`.d2`](sources/private-access.d2) | The private administrative path through the mesh router pod into the cluster CIDRs, set against the public ingress path it deliberately does not use. |
-
-## Rendering
-
-D2 is not required to read this repository — the SVGs are committed. It is
-required to change a diagram.
+<!-- /diagram:architecture-overview -->
+````
 
 ```bash
-# Install: https://d2lang.com/tour/install
-
-cd docs/assets/diagrams/sources
-for f in *.d2; do
-  d2 --layout elk --theme 0 --pad 40 "$f" "../rendered/${f%.d2}.svg"
-done
+make diagrams        # write each source into the documents that embed it
+make diagrams-check  # fail if an embedded copy has drifted
 ```
 
-Or from the repository root:
+Markers inside a fenced code block — like the one above — are documentation
+rather than embed points, and the script skips them. Fences nest by length, so
+an example containing a three-backtick block needs a four-backtick fence
+around it.
 
-```bash
-make diagrams
-```
+GitHub renders a fenced `mermaid` block directly. That choice has three
+consequences worth stating, because it is a departure from committing rendered
+images:
 
-Settings are fixed so that regenerating a diagram produces a minimal diff:
+- A reader needs no toolchain, and neither does CI.
+- The diagram is text, so a change to it is a readable diff rather than an
+  opaque binary blob.
+- There is nothing generated to fall out of date with its source. A stale
+  render is worse than no render, because the source says one thing and the
+  published picture says another.
 
-| Setting | Value | Why |
-| --- | --- | --- |
-| `--layout elk` | ELK | Handles layered graphs with grouped containers better than dagre here |
-| `--theme 0` | Neutral default | Colour is applied per-class in the source, so the theme stays out of the way |
-| `--pad 40` | 40px | Keeps the drawing off the edge when embedded in a Markdown page |
+Keeping a separate source file *and* an embedded copy buys the ability to edit,
+lint and render one diagram on its own. `make diagrams-check` is what makes
+that safe: without it, the two copies drift and the published one wins
+silently.
 
-Regenerate and commit both files in the same change. A source file whose SVG
-is stale is worse than no SVG.
+## The authored set
 
-## Style conventions
-
-Applied through D2 `classes:` blocks at the top of each source file rather
-than inline, so that changing the palette is one edit.
-
-| Element | Treatment |
+| Source | Shows |
 | --- | --- |
-| Background | Light. These are read on GitHub, in a browser, and in a PDF |
-| External / edge components | Blue fill `#eaf2fb`, blue stroke `#2f6fb0` |
-| Fabrics and kernel-level datapath | Green fill `#eef7f1`, green stroke `#2e7d5b` |
-| Failure domains | Dashed grey border, near-white fill |
-| Ownership / trust boundaries | Purple fill `#f6f2fb`, purple stroke `#6b4fa0` |
-| Explanatory notes | Amber fill `#fffaeb` |
-| Risks and things that are *not* on a path | Red fill `#fdf2f2`, red stroke `#b04a4a` |
-| Corners | Rounded, 6–10px |
-
-Two habits that carry more weight than the palette:
-
-**Show what is absent.** Several diagrams call out what is deliberately not on
-a path — no VXLAN outer header, no iptables service chains, no public route to
-administrative services. A diagram that only shows what exists cannot express
-a design decision that was about removing something.
-
-**Put the caveat in the picture.** "Two replicas is not a backup" belongs on
-the storage diagram, not only in the prose beneath it. Diagrams get screenshot
-and pasted into conversations without their surrounding text.
+| [architecture-overview](mermaid/architecture-overview.mmd) | Internet, external load balancer, control fabric, three independent failure domains with one RKE2 server each, joined by a separate pod fabric |
+| [deployment-sequence](mermaid/deployment-sequence.mmd) | The eight build stages in order, with the two gates that cannot be verified after the fact |
+| [network-routing](mermaid/network-routing.mmd) | Two datapaths side by side — cross-node pod traffic over native routing, and ClusterIP resolution through the eBPF service map — each annotated with what is deliberately *not* on the path |
+| [gateway-request-path](mermaid/gateway-request-path.mmd) | The packet path from client to backend pod, with the three Gateway API resources feeding into it and the owner of each |
+| [tls-issuance](mermaid/tls-issuance.mmd) | The ACME HTTP-01 loop through Gateway API, and the circular bootstrap dependency a temporary certificate breaks |
+| [storage-failure-domains](mermaid/storage-failure-domains.mmd) | A claim resolving to a volume with two replicas on two dedicated disks in two failure domains, and the third node as rebuild capacity |
+| [private-access](mermaid/private-access.mmd) | The private administrative path through the mesh router into the cluster CIDRs, set against the public path it deliberately does not use |
 
 ## Content rules
 
-Diagrams are published artefacts and are scanned by
-[`scripts/check-public-safety.sh`](../../../scripts/check-public-safety.sh),
-which reads SVG text content as well as the D2 sources.
+Every authored diagram uses the example topology and nothing else:
 
-- Synthetic values only, consistent with
-  [`config/examples/lab.yaml`](../../../config/examples/lab.yaml).
-- No organisation or customer names, logos, or branding.
-- No real domains, public IP addresses, VLAN IDs, hostnames or account
-  identifiers.
-- No credentials, tokens or key material.
-- No screenshots. Screenshots leak whatever else was on the screen, do not
-  diff, and cannot be regenerated when the architecture changes.
+| | Value |
+| --- | --- |
+| Domain | `example.com` |
+| Public addresses | RFC 5737 — `203.0.113.0/24` |
+| Private fabrics | RFC 1918 — `10.10.1.0/24`, `10.10.2.0/24` |
+| Hosts | `host-01`–`host-03` |
+| Nodes | `rke2-cp-01`–`rke2-cp-03` |
+| VLANs | `101`, `102` |
 
-The values used throughout: `example.com`, `host-01`–`host-03`,
-`rke2-cp-01`–`rke2-cp-03`, `203.0.113.10` (RFC 5737), `10.10.0.0/16` and
-`192.168.100.0/24` (RFC 1918), VLAN 101 and 102.
+Never: a real hostname, a real public address, an original VLAN identifier, an
+account or resource identifier, or a provider name.
 
-These rules apply to `sources/` and `rendered/`. Figures in `article/` are
-reproduced as published.
+## Style
+
+There is one rule that is easy to get wrong: **pin `fill`, `stroke` and
+`color` together**.
+
+```text
+classDef edgeStyle fill:#e8f1fb,stroke:#2f6fb0,stroke-width:2px,color:#12212f
+```
+
+Setting a light `fill` without also setting `color` produces a diagram that is
+readable in GitHub's light theme and unreadable in its dark theme, because the
+text colour follows the theme while the fill does not. Pinning both makes the
+diagram render identically either way.
+
+Two further conventions:
+
+- **Control line breaks with `<br/>`, and keep lines short.** Mermaid wraps
+  long labels on its own and the result is usually ugly. `<br/>` is the only
+  HTML used; anything richer risks being stripped, depending on how a renderer
+  is configured.
+- **Watch the aspect ratio.** A diagram wider than roughly 4:1 scales down far
+  enough in a README column that its text stops being legible. When one gets
+  too wide, the fix is usually to move detail into an adjacent table rather
+  than to shrink the labels. Nested `direction` inside a subgraph is also
+  worth avoiding — Mermaid ignores it whenever edges cross the subgraph
+  boundary, and the layout silently becomes a tall single column.
+
+Render locally to check before committing:
+
+```bash
+make diagrams-render     # writes .render/, which is gitignored
+```
+
+## The article figures
+
+`article/` holds figures from the two published articles, reproduced as they
+appear there. They are the author's own diagrams.
+
+They are **not** sanitized, and that is a deliberate, recorded exception:
+several show the original environment's private VLAN identifiers and RFC 1918
+addressing, and two are provider-console screenshots. The reasoning is in
+[SECURITY.md](../../../SECURITY.md).
+
+The content rules above therefore apply to `mermaid/` only. Being PNGs, these
+figures are also outside what any text scan can inspect, which is the second
+reason the authored diagrams are text.
+
+The two article covers are used decoratively — one on the front page, one in
+[docs/articles.md](../../articles.md) — and every other figure is referenced
+from the section it illustrates.
