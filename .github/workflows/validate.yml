@@ -36,10 +36,10 @@ jobs:
 
       - name: Schema and invariants
         run: |
-          # doctor checks the things a schema cannot express: node identity on
+          # validate-config checks what a schema cannot express: node identity on
           # the right fabric, one node per failure domain, an MTU that agrees
           # with itself, and a CNI bootstrap endpoint that is not a Service.
-          python3 scripts/doctor --config config/examples/lab.yaml
+          python3 scripts/validate-config --config config/examples/lab.yaml
 
   yaml:
     name: yaml

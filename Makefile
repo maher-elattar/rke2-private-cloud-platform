@@ -13,8 +13,9 @@
 # Select an environment with PLATFORM_ENV. The default is the worked example
 # that ships with the repository, so every check runs out of the box:
 #
-#   make doctor
-#   make doctor PLATFORM_ENV=production PLATFORM_CONFIG=config/environments/production.yaml
+#   make validate-config
+#   make validate-config PLATFORM_ENV=production \
+#        PLATFORM_CONFIG=config/environments/production.yaml
 
 SHELL       := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -62,19 +63,19 @@ help: ## Show this help
 # Stages
 # ---------------------------------------------------------------------------
 
-.PHONY: doctor
-doctor: ##@stage Stage 0 — validate the configuration and tool versions
-	@python3 scripts/doctor --config "$(PLATFORM_CONFIG)"
+.PHONY: validate-config
+validate-config: ##@stage Stage 0 — check the configuration and tool versions
+	@python3 scripts/validate-config --config "$(PLATFORM_CONFIG)"
 
 .PHONY: plan
-plan: doctor ##@stage Show what would change, changing nothing
+plan: validate-config ##@stage Show what would change, changing nothing
 	$(call require_sources,terraform)
 	@$(TF) plan
 	$(call require_sources,helmfile)
 	@$(HELMFILE) diff
 
 .PHONY: underlay
-underlay: doctor ##@stage Stage 1 — fabrics, load balancer, virtual machines
+underlay: validate-config ##@stage Stage 1 — fabrics, load balancer, virtual machines
 	$(call require_sources,terraform)
 	@$(TF) init -input=false
 	@$(TF) apply
@@ -192,7 +193,7 @@ structure: ##@check Verify the expected repository structure exists
 	         .editorconfig .gitignore .gitattributes .markdownlint.json .gitleaks.toml \
 	         config/README.md config/schema.json config/examples/lab.yaml \
 	         scripts/README.md scripts/check-public-safety.sh \
-	         scripts/sync-diagrams.sh scripts/doctor \
+	         scripts/sync-diagrams.sh scripts/validate-config \
 	         docs/README.md docs/architecture.md docs/network-design.md \
 	         docs/traffic-flows.md docs/failure-model.md docs/storage-design.md \
 	         docs/security-model.md docs/case-study.md docs/articles.md \

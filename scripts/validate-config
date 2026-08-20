@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""doctor - validate an environment configuration before anything is built.
+"""validate-config - check an environment configuration before anything is built.
 
 Two kinds of check run here.
 
@@ -18,7 +18,7 @@ machine is created.
 Nothing here contacts a cluster, a hypervisor or a provider. It reads one file.
 
 Usage:
-    scripts/doctor [--config PATH] [--quiet]
+    scripts/validate-config [--config PATH] [--quiet]
 
 Environment:
     PLATFORM_CONFIG   default configuration path
@@ -92,7 +92,7 @@ def load_yaml(path: Path):
     try:
         import yaml
     except ImportError:
-        sys.exit("doctor needs PyYAML: python3 -m pip install pyyaml")
+        sys.exit("validate-config needs PyYAML: python3 -m pip install pyyaml")
     try:
         with path.open("r", encoding="utf-8") as fh:
             return yaml.safe_load(fh)
@@ -409,7 +409,8 @@ def check_tools(out: Out) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="doctor", description="Validate an environment configuration."
+        prog="validate-config",
+        description="Check an environment configuration."
     )
     parser.add_argument(
         "--config",
@@ -424,7 +425,7 @@ def main() -> int:
         path = REPO_ROOT / path
 
     out = Out(quiet=args.quiet)
-    print(f"{out.bld}doctor{out.rst}  -  {path}")
+    print(f"{out.bld}validate-config{out.rst}  -  {path}")
 
     cfg = load_yaml(path)
     if not isinstance(cfg, dict):

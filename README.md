@@ -263,7 +263,7 @@ cannot be verified after the fact.
 
 | Stage | Command | Owns | Cluster impact |
 | --- | --- | --- | --- |
-| 0 | `make doctor` | Configuration and tool validation | None — reads one file |
+| 0 | `make validate-config` | Configuration and tool validation | None — reads one file |
 | 1 | `make underlay` | Fabrics, load balancer, virtual machines | Creates infrastructure |
 | 2 | `make hosts` | Bridges, packages, sysctls | Configures machines |
 | 2 | `make storage-disks` | Formats and mounts the dedicated disks | Destructive, asks explicitly |
@@ -305,7 +305,7 @@ one environment from another:
 export PLATFORM_ENV=production
 export PLATFORM_CONFIG=config/environments/production.yaml
 
-make doctor
+make validate-config
 ```
 
 Files under `config/environments/` are untracked by design — the `config/`
@@ -356,7 +356,7 @@ networks:
     interface: eth2
 ```
 
-`make doctor` validates it against [`config/schema.json`](config/schema.json)
+`make validate-config` validates it against [`config/schema.json`](config/schema.json)
 and then checks the things a schema cannot express: that no two nodes share a
 failure domain, that node identity is on the pod fabric and the advertise
 address on the control fabric, that the MTU is the same number in every place
@@ -460,7 +460,7 @@ is whether something is accepting connections on that port.
 **Step 1 — validate the configuration.** Nothing is created yet.
 
 ```bash
-make doctor
+make validate-config
 make plan
 ```
 
@@ -1601,7 +1601,7 @@ is a plan rather than a capability.
 │   ├── access/netbird/          the private administrative path
 │   └── examples/                echo-tls, persistence, tenant
 ├── scripts/
-│   ├── doctor                   configuration and invariant validation
+│   ├── validate-config         configuration and invariant checks
 │   ├── sync-diagrams.sh         keep embedded diagrams matching their sources
 │   └── check-public-safety.sh   publication safety scan
 ├── tests/                       static, smoke, failure

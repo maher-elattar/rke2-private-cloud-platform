@@ -18,10 +18,10 @@ what the time is actually spent on.
 
 ```bash
 export PLATFORM_CONFIG=config/examples/lab.yaml
-make doctor
+make validate-config
 ```
 
-`doctor` validates the configuration against its schema and checks tool
+`validate-config` checks the configuration against its schema and checks tool
 versions. It reads and changes nothing, and it is worth running because the
 errors it catches — an address outside its subnet, an MTU that disagrees with
 itself, two nodes in one failure domain — are cheap here and expensive later.
